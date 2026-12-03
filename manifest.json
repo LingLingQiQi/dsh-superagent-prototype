@@ -1,0 +1,11 @@
+{
+  "project": "personal-agent",
+  "spec": "docs/009-personal-agent.md",
+  "plan": "docs/010-personal-agent-p1.md",
+  "repos": {
+    "dsh-superagent-prototype": { "path": ".", "branch": "personal-agent", "role": "project-anchor" },
+    "deepseek-harness":         { "path": "../deepseek-harness", "pin": "841f76d3c51966375ebed9b25512ebce4ac02079", "role": "platform-runtime", "readonly": true },
+    "dsh-desktop":              { "path": "../dsh-desktop", "pin": "2ba8550452b295db33ebc86a332625a98b37ae54", "branch": "personal-agent", "role": "host-shell", "upstreamPR": true },
+    "botmux":                   { "path": "../botmux", "pin": "3a3a4420e3b9de2108bfd010a083e967520a272b", "role": "dev-execution-backend", "readonly": true }
+  }
+}
