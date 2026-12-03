@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile, rm, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { BotmuxExecutor, type BotmuxExecutorHost } from './botmux.ts'
 import type { BotmuxRunner } from './botmux-cli.ts'
 import type { Assignment, Ticket, TicketInput } from '../core/index.ts'
@@ -163,5 +165,128 @@ describe('BotmuxExecutor.start', () => {
     const ex = new BotmuxExecutor(host)
     ex.start(ticket('s1'), { id: 'a_s1', state: 'pending', createdAt: '' } as unknown as Assignment)
     expect(afterCommit).toHaveBeenCalledTimes(1)   // start deferred launch through store.afterCommit
+  })
+})
+
+describe('BotmuxExecutor.deliver', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('queues a follow-up behind the running turn and advances to it (no second poll)', async () => {
+    const responses = [
+      JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't1' } }), // launch runSession
+      JSON.stringify({ ok: true, sessionId: 's', chatId: 'oc_d1' }),                                              // launch publish --create-group
+      JSON.stringify({ ok: true, trigger: { triggerId: 't2' } }),                                                 // deliver send
+      JSON.stringify({ state: 'completed', output: { content: 'turn1 done' } }),                                  // poll t1 → advance to t2
+      JSON.stringify({ state: 'running' }),                                                                        // poll t2
+      JSON.stringify({ state: 'completed', output: { content: 'all done' } }),                                    // poll t2 → ready
+    ]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    const t = ticket('d1')
+    t.inputs = [{ id: 'in1', kind: 'text', text: 'please also add tests', at: '' } as unknown as TicketInput]
+    tickets.set('d1', t); triggers.set('t_d1', trigger('d1', 'ou_owner', 'build it'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('d1', 'a_d1')   // runSession → [0], publish → [1]; poll registered
+    await (ex as unknown as { deliverInputs: (t: string) => Promise<void> }).deliverInputs('d1')        // send → [2]; t2 queued; no new poll
+    expect(engine.inputsDelivered).toHaveBeenCalledWith('d1', 'a_d1', ['in1'])
+    expect(engine.inputsRead).toHaveBeenCalledWith('d1', ['in1'])
+    expect(engine.turnEnded).not.toHaveBeenCalled()   // follow-up queued, turn still running
+
+    await vi.advanceTimersByTimeAsync(POLL)   // tick: result(hl, t1) → [3] completed, queued=[t2] → advance current=t2
+    expect(engine.report).toHaveBeenCalledWith('d1', expect.objectContaining({ state: 'progress' }))
+    expect(engine.turnEnded).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(POLL)   // tick: result(hl, t2) → [4] running → return
+    await vi.advanceTimersByTimeAsync(POLL)   // tick: result(hl, t2) → [5] completed, queued=[] → ready + turnEnded
+    expect(engine.report).toHaveBeenCalledWith('d1', expect.objectContaining({ state: 'ready', summary: 'all done' }))
+    expect(engine.turnEnded).toHaveBeenCalledWith('d1', 'a_d1')
+  })
+
+  it('appends a source link to a trigger follow-up (deliver must not forward bare, 009 §5.2)', async () => {
+    const promptFiles: string[] = []
+    const runner: BotmuxRunner = async (argv) => {
+      if (argv.includes('run')) return { stdout: JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't1' } }), exitCode: 0 }
+      if (argv.includes('publish')) return { stdout: JSON.stringify({ ok: true, sessionId: 's', chatId: 'oc_s' }), exitCode: 0 }
+      if (argv.includes('send')) { promptFiles.push(argv[argv.indexOf('--prompt-file') + 1]!); return { stdout: JSON.stringify({ ok: true, trigger: { triggerId: 't2' } }), exitCode: 0 } }
+      return { stdout: JSON.stringify({ state: 'running' }), exitCode: 0 }
+    }
+    const { host, engine, tickets, triggers } = makeHost({ runner, sourceLink: async () => ({ source_url: 'https://feishu/example/t_t2' }) })
+    const t = ticket('d2')
+    t.inputs = [{ id: 'in_t2', kind: 'trigger', triggerId: 't_t2', at: '' } as unknown as TicketInput]
+    tickets.set('d2', t); triggers.set('t_d2', trigger('d2', 'ou_owner', 'build it')); triggers.set('t_t2', trigger('t2', 'ou_owner', 'add logging'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('d2', 'a_d2')
+    await (ex as unknown as { deliverInputs: (t: string) => Promise<void> }).deliverInputs('d2')
+    const sent = await Promise.all(promptFiles.map(p => readFile(p, 'utf8')))
+    expect(sent.some(s => s.includes('add logging') && s.includes('https://feishu/example/t_t2'))).toBe(true)
+    expect(engine.inputsDelivered).toHaveBeenCalledWith('d2', 'a_d2', ['in_t2'])
+  })
+})
+
+describe('BotmuxExecutor.resume', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('re-launches a pending assignment whose afterCommit did not survive a crash', async () => {
+    const stateDir = join(tmpdir(), `bm-resume-${Date.now()}`)
+    await mkdir(stateDir, { recursive: true })
+    const responses = [JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't' } })]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? JSON.stringify({ state: 'running' }), exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner, machine: { stateDir } as never })
+    const t = ticket('r1'); t.assignments = [{ id: 'a_r1', state: 'pending', createdAt: '' } as never]
+    tickets.set('r1', t); triggers.set('t_r1', trigger('r1', 'ou_owner', 'resume me'))
+    const ex = new BotmuxExecutor(host)
+    ex.resume()                                       // re-launches the pending assignment (afterCommit was lost)
+    // writePromptFile's real libuv I/O cannot be flushed by advanceTimersByTimeAsync (it drains microtasks, not the
+    // event-loop poll phase); yield via real fs writes until the detached launch fires assignmentStarted.
+    for (let k = 0; k < 10 && engine.assignmentStarted.mock.calls.length === 0; k++) {
+      await writeFile(join(stateDir, `flush-${k}`), 'x', 'utf8')
+    }
+    await vi.advanceTimersByTimeAsync(POLL)           // first poll tick (running)
+    expect(engine.assignmentStarted).toHaveBeenCalledWith('r1', 'a_r1')
+    await rm(stateDir, { recursive: true, force: true })
+  })
+
+  it('re-polls a persisted active session without re-firing assignmentStarted', async () => {
+    const stateDir = join(tmpdir(), `bm-poll-${Date.now()}`)
+    await mkdir(stateDir, { recursive: true })
+    await writeFile(join(stateDir, 'botmux-sessions.json'), JSON.stringify([
+      { ticketId: 'r2', headlessId: 'hl2', sessionId: 's2', assignmentId: 'a_r2', current: 't2', queued: [], delivered: [] },
+    ]), 'utf8')
+    const responses = [JSON.stringify({ state: 'completed', output: { content: 'done' } })]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner, machine: { stateDir } as never })
+    const t = ticket('r2'); t.assignments = [{ id: 'a_r2', state: 'running', createdAt: '' } as never]
+    tickets.set('r2', t); triggers.set('t_r2', trigger('r2', 'ou_owner', 'reload'))
+    const ex = new BotmuxExecutor(host)
+    ex.resume()
+    expect(engine.assignmentStarted).not.toHaveBeenCalled()   // already running — resume must NOT re-start it
+    await vi.advanceTimersByTimeAsync(POLL)                   // tick: result(hl2, t2) → completed → ready + turnEnded
+    expect(engine.report).toHaveBeenCalledWith('r2', expect.objectContaining({ state: 'ready' }))
+    expect(engine.turnEnded).toHaveBeenCalledWith('r2', 'a_r2')
+    await rm(stateDir, { recursive: true, force: true })
+  })
+})
+
+describe('BotmuxExecutor.stop', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('stops polling, frees the slot, and does not double-report', async () => {
+    const responses = [
+      JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't' } }),
+      JSON.stringify({ state: 'running' }),
+    ]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    tickets.set('s1', ticket('s1')); triggers.set('t_s1', trigger('s1', 'ou_owner', 'stop me'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('s1', 'a_s1')
+    expect((ex as unknown as { activeCount: () => number }).activeCount()).toBe(1)
+    ex.stop(ticket('s1'), { id: 'a_s1' } as never, 'ended')
+    expect((ex as unknown as { activeCount: () => number }).activeCount()).toBe(0)   // slot freed
+    await vi.advanceTimersByTimeAsync(POLL)   // no tick fires (interval cleared by stop)
+    expect(engine.turnEnded).not.toHaveBeenCalled()   // not double-reported after stop
   })
 })

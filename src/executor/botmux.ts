@@ -86,13 +86,41 @@ export class BotmuxExecutor implements Executor {
     this.host.store.afterCommit(() => { void this.deliverInputs(ticket.id) })
   }
 
-  stop(_ticket: Ticket, _assignment: Assignment, _reason: string): void {
-    // botmux headless has no cancel. Task 3 stops the per-ticket poll and frees the slot here; the botmux session keeps
-    // running (visible to the user) but we no longer report on it.
+  stop(ticket: Ticket, _assignment: Assignment, _reason: string): void {
+    // botmux headless has no cancel. Stop polling this ticket and free its slot; the botmux session keeps running
+    // (visible to the user) but we no longer report on it.
+    if (this.active.has(ticket.id)) {
+      this.stopPolling(ticket.id)
+      this.inflight--
+      this.active.delete(ticket.id)
+      this.persist()
+    }
   }
 
   install(): void { /* no host event subscriptions; polling is per-session */ }
-  resume(): void { /* Task 3: re-poll persisted sessions and re-launch pending assignments */ }
+  resume(): void {
+    // Reconcile after a host restart: re-poll persisted active sessions (without re-firing assignmentStarted — the
+    // assignment is already running), and re-launch pending assignments whose afterCommit launch did not survive the
+    // crash (mirrors DshExecutor.resume re-queueing pending launches).
+    for (const p of this.loadPersisted()) {
+      const ticket = this.host.store.tickets.get(p.ticketId)
+      const assignment = ticket && runningAssignment(ticket)
+      if (ticket && liveTicket(ticket) && assignment && assignment.id === p.assignmentId) {
+        this.active.set(p.ticketId, {
+          headlessId: p.headlessId, sessionId: p.sessionId, assignmentId: p.assignmentId,
+          current: p.current, queued: [...p.queued], delivered: new Set(p.delivered), chatId: p.chatId,
+        })
+        this.inflight++
+        this.poll(p.ticketId)   // no assignmentStarted: the assignment is already running
+      }
+    }
+    for (const ticket of this.host.store.tickets.open().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      const assignment = latestAssignment(ticket)
+      if (liveTicket(ticket) && assignment && assignment.state === 'pending' && !this.active.has(ticket.id)) {
+        void this.launch(ticket.id, assignment.id)
+      }
+    }
+  }
   async shutdown(): Promise<void> { this.clearTimers() }
   dispose(): void { this.clearTimers() }
   activeCount(): number { return this.inflight }
@@ -238,7 +266,54 @@ export class BotmuxExecutor implements Executor {
     for (const timer of this.waits) clearTimeout(timer); this.waits.clear()
   }
 
-  /** Task 3 fills these in; stubs here so the class compiles standalone. */
-  private async deliverInputs(_ticketId: string): Promise<void> { /* Task 3 */ }
-  private persist(): void { /* Task 3 */ }
+  /** Sends undelivered follow-up Inputs as queued turns on the active botmux session (no new poll: the single
+   *  per-ticket poll advances through `session.queued` as each turn completes). Trigger/resumed inputs are re-gated
+   *  by `allowedActors`/`confirmedActors` on every dispatch and formatted with their source link (009 §5.2). */
+  private async deliverInputs(ticketId: string): Promise<void> {
+    const session = this.active.get(ticketId)
+    if (!session) return   // not yet launched, or already stopped
+    const ticket = this.host.store.tickets.get(ticketId)
+    if (!ticket || !liveTicket(ticket)) return
+    const fresh = ticket.inputs.filter(input => !session.delivered.has(input.id))
+    for (const input of fresh) {
+      // Re-check the sender of a follow-up trigger: admission + first-dispatch confirmation apply on every dispatch.
+      if (input.kind === 'trigger' || input.kind === 'resumed') {
+        const actor = this.host.store.triggers.get(input.triggerId)?.actor.id
+        if (!actor || !this.host.allowedActors.has(actor) || !this.host.confirmedActors.has(actor)) {
+          this.host.engine.deliveryFailed(ticketId, session.assignmentId, `Refused: follow-up sender ${actor ?? 'unknown'} is not confirmed.`)
+          session.delivered.add(input.id)   // do not retry this refused input
+          continue
+        }
+      }
+      const promptFile = await writePromptFile(await this.formatFollowup(input))   // 009 §5.2: format with sourceLink, not bare text
+      if (!this.active.has(ticketId)) return   // stopped while awaiting
+      const result = await this.cli.send({ headlessId: session.headlessId, promptFile })
+      if (!this.active.has(ticketId)) return
+      if (!result.ok) { this.host.engine.deliveryFailed(ticketId, session.assignmentId, result.error); return }
+      session.queued.push(result.triggerId)
+      session.delivered.add(input.id)
+      this.host.store.atomic(() => {
+        this.host.engine.inputsDelivered(ticketId, session.assignmentId, [input.id])
+        this.host.engine.inputsRead(ticketId, [input.id])   // botmux exposes no "read" event; treat delivered as read
+      })
+    }
+    this.persist()
+    // No new poll: the single per-ticket poll advances from session.current through session.queued as each completes.
+  }
+  private persist(): void {
+    const data: PersistedSession[] = [...this.active.entries()].map(([ticketId, s]) => ({
+      ticketId, headlessId: s.headlessId, sessionId: s.sessionId, assignmentId: s.assignmentId,
+      current: s.current, queued: s.queued, delivered: [...s.delivered], chatId: s.chatId,
+    }))
+    const path = join(this.host.machine.stateDir, 'botmux-sessions.json')
+    try {
+      const tmp = `${path}.tmp`
+      writeFileSync(tmp, JSON.stringify(data, null, 2))   // atomic: write temp, then rename
+      renameSync(tmp, path)
+    } catch { /* best-effort; resume degrades to re-launching pending assignments */ }
+  }
+  private loadPersisted(): PersistedSession[] {
+    try { return JSON.parse(readFileSync(join(this.host.machine.stateDir, 'botmux-sessions.json'), 'utf8')) as PersistedSession[] }
+    catch { return [] }
+  }
 }
