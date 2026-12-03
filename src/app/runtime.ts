@@ -20,7 +20,10 @@ import { Commands } from '../infra/commands.ts'
 import type { Deployment, Machine } from '../deployment.ts'
 import { environmentOf, ticketEnvironment, type Variable } from './execution-environment.ts'
 import type { SetupProblem } from '../setup.ts'
-import { DshExecutor, sourceTrigger, triggerMessage, workerSessionId } from '../executor/dsh.ts'
+import { DshExecutor, sourceTrigger, ticketExecution, triggerMessage, workerSessionId } from '../executor/dsh.ts'
+import { BotmuxExecutor } from '../executor/botmux.ts'
+import { CompositeExecutor, type RoutedExecutor } from '../executor/composite.ts'
+import type { BotmuxRunner } from '../executor/botmux-cli.ts'
 import { ticketCard } from './cards.ts'
 import { MasterAssessor } from './assessment.ts'
 import { KV } from '../kv.ts'
@@ -65,7 +68,7 @@ export class Runtime extends Service implements SourceHost {
   readonly commands: Commands
   readonly sessions: Sessions
   readonly settings: Settings
-  readonly executor: DshExecutor
+  readonly executor: CompositeExecutor
   readonly assessor: MasterAssessor
   readonly outbox: Outbox
   readonly engine: Engine
@@ -125,9 +128,40 @@ export class Runtime extends Service implements SourceHost {
       const policyChanged: EngineForSettings['policyChanged'] = (from, to, effects) => { this.engine.policyChanged(from, to, effects) }
       this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, context: ctx, lifetime: this.lifetime, sessions,
         sourceHost: this, setup, requestPass: () => { this.passes.request() } })
-      this.executor = new DshExecutor({ context: ctx, get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine,
+      const dshExecutor = new DshExecutor({ context: ctx, get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine,
         lifetime: this.lifetime, sessions, closing: () => this.closing(), paused: () => this.paused(), environment, sourceLink: link,
         repliedTo: trigger => repliedTo({ store, sources }, trigger) })
+      const botmuxRunner: BotmuxRunner = async (argv, cwd) => {
+        const handle = ctx.subprocess.spawn({ argv, cwd, graceMs: 2000, signal: this.lifetime,
+          stdio: { stdin: 'ignore', stdout: { maxBytes: 1 << 20 }, stderr: { maxBytes: 1 << 16 } } })
+        const { exitCode } = await handle.done
+        return { stdout: handle.collected.stdout?.readFrom(0).text ?? '', exitCode: exitCode ?? -1 }
+      }
+      const actors = (env: string) => new Set((process.env[env] ?? '').split(',').map(s => s.trim()).filter(Boolean))
+      const maxConcurrent = (() => { const n = Number(process.env.BOTMUX_MAX_CONCURRENT ?? '3'); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 3 })()
+      const botmuxExecutor = new BotmuxExecutor({
+        get engine() { return runtime.engine }, store, machine, lifetime: this.lifetime, sessions, sourceLink: link,
+        runner: botmuxRunner,
+        bot: process.env.BOTMUX_BOT ?? '',
+        workingDir: process.env.BOTMUX_WORKING_DIR ?? machine.stateDir,
+        allowedActors: actors('BOTMUX_ALLOWED_ACTORS'),
+        confirmedActors: actors('BOTMUX_CONFIRMED_ACTORS'),
+        maxConcurrent,
+        execution: (ticket, outcome) => ticketExecution(ticket, outcome, store.settings(), machine.stateDir),
+      })
+      // When botmux is unconfigured (BOTMUX_BOT empty), Feishu/desktop tickets fall back to DshExecutor: the
+      // composite's botmux backend delegates start/deliver/stop/prepare to dshExecutor with no-op lifecycle, so
+      // install/resume/shutdown/dispose run once and existing behavior is preserved. §9 risk #9: BOTMUX_* env-var
+      // is P1 provisional; botmux dispatch is disabled until configured.
+      const bot: string = process.env.BOTMUX_BOT ?? ''
+      const botmuxBackend: RoutedExecutor = bot !== '' ? botmuxExecutor : {
+        start: (ticket, assignment) => dshExecutor.start(ticket, assignment),
+        deliver: (ticket, assignment) => dshExecutor.deliver(ticket, assignment),
+        stop: (ticket, assignment, reason) => dshExecutor.stop(ticket, assignment, reason),
+        prepare: (ticket, outcome) => dshExecutor.prepare(ticket, outcome),
+        install() {}, resume() {}, async shutdown() {}, dispose() {}, activeCount: () => 0,
+      }
+      this.executor = new CompositeExecutor(dshExecutor, botmuxBackend, store)
       this.assessor = new MasterAssessor({ get engine() { return runtime.engine }, commands, get deployment() { return setup.deployment }, effects,
         settings: () => store.settings(), paused: () => this.paused(), threadContext: trigger => sources.threadContext(trigger),
         deliver: (id, text) => sessions.prompt(masterId, id, text, 'steer'), candidateCard: candidate => candidateCard(links, candidate) })
