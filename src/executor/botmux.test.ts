@@ -42,6 +42,7 @@ function makeHost(over: Partial<BotmuxExecutorHost> = {}) {
     bot: 'cli_app', workingDir: '/repo', allowedActors: new Set(['ou_owner']), confirmedActors: new Set(['ou_owner']),
     maxConcurrent: 3,
     execution: (t: Ticket) => t.execution ?? { name: 'w', directory: '/work', assignment: '' },
+    outbox: { send() {} },   // no-op: existing test triggers have no channel, so outbox.send is never called
     ...over,
   } as unknown as BotmuxExecutorHost
   return { host, engine, tickets, triggers, sessions }

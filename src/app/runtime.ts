@@ -148,6 +148,7 @@ export class Runtime extends Service implements SourceHost {
         confirmedActors: actors('BOTMUX_CONFIRMED_ACTORS'),
         maxConcurrent,
         execution: (ticket, outcome) => ticketExecution(ticket, outcome, store.settings(), machine.stateDir),
+        get outbox() { return runtime.outbox },
       })
       // When botmux is unconfigured (BOTMUX_BOT empty), Feishu/desktop tickets fall back to DshExecutor: the
       // composite's botmux backend delegates start/deliver/stop/prepare to dshExecutor with no-op lifecycle, so
@@ -257,7 +258,8 @@ export class Runtime extends Service implements SourceHost {
       get deployment() { return setup.deployment },
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
-      checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, models: () => this.ctx.sessionController.modelCatalog() }
+      checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, receive: trigger => passes.receive(trigger),
+      models: () => this.ctx.sessionController.modelCatalog() }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }

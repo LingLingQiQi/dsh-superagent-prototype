@@ -2,7 +2,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { key, latestAssignment, liveTicket, runningAssignment,
-  type Assignment, type AssessmentOutcome, type EngineForExecutor, type Execution, type Executor, type ReportState, type Ticket, type TicketInput, type Trigger } from '../core/index.ts'
+  type Assignment, type AssessmentOutcome, type EngineForExecutor, type Execution, type Executor, type OutboundMessage, type ReportState, type Ticket, type TicketInput, type Trigger } from '../core/index.ts'
 import type { Machine } from '../deployment.ts'
 import type { Store } from '../app/store.ts'
 import type { Sessions } from '../app/sessions.ts'
@@ -32,6 +32,8 @@ export interface BotmuxExecutorHost {
   readonly confirmedActors: ReadonlySet<string>
   /** Maximum concurrent botmux sessions superagent will dispatch. */
   readonly maxConcurrent: number
+  /** Sends a reply/notice to the ticket's origin Channel so the user sees dispatch confirmation + result (009 §5.2/§5.3). */
+  readonly outbox: { send(message: OutboundMessage): void }
   /** Builds a ticket's Execution metadata; the Runtime wires the shared `ticketExecution`. */
   execution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>): Execution
 }
@@ -219,10 +221,21 @@ export class BotmuxExecutor implements Executor {
     }
   }
 
-  /** Records a report and relays a plain-text summary to the main Session for terminal states. */
+  /** Records a report, sends the summary to the ticket's origin Channel via outbox, and relays it to the main Session for terminal states. */
   private report(ticketId: string, state: ReportState, summary: string): void {
     this.host.store.atomic(() => {
       this.host.engine.report(ticketId, { state, summary })
+      // Send the dispatch confirmation + result to the origin Channel so the user sees it where they asked (009 §5.2/§5.3).
+      const ticket = this.host.store.tickets.get(ticketId)
+      const origin = ticket && this.host.store.triggers.get(ticket.origin.triggerId)
+      if (origin?.channel) {
+        this.host.outbox.send({
+          id: key('botmux-channel', ticketId, state, String(this.reportSeq)),
+          channel: origin.channel, text: summary,
+          kind: state === 'ready' || state === 'failed' || state === 'dropped' ? 'reply' : 'notice',
+          ticketId,
+        })
+      }
       if (state === 'ready' || state === 'failed' || state === 'dropped') {
         this.host.sessions.relay(key('botmux-report', ticketId, state, String(this.reportSeq++), summary.slice(0, 80)), summary)
       }
