@@ -85,6 +85,7 @@ export class Runtime extends Service implements SourceHost {
   private stopping?: Promise<void>
   private readonly sourceDeps: SourceContextDeps
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
+  private readonly botmuxExecutor: BotmuxExecutor
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
@@ -139,7 +140,7 @@ export class Runtime extends Service implements SourceHost {
       }
       const actors = (env: string) => new Set((process.env[env] ?? '').split(',').map(s => s.trim()).filter(Boolean))
       const maxConcurrent = (() => { const n = Number(process.env.BOTMUX_MAX_CONCURRENT ?? '3'); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 3 })()
-      const botmuxExecutor = new BotmuxExecutor({
+      const botmuxExecutor = this.botmuxExecutor = new BotmuxExecutor({
         get engine() { return runtime.engine }, store, machine, lifetime: this.lifetime, sessions, sourceLink: link,
         runner: botmuxRunner,
         bot: process.env.BOTMUX_BOT ?? '',
@@ -259,7 +260,8 @@ export class Runtime extends Service implements SourceHost {
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
       checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, receive: trigger => passes.receive(trigger),
-      models: () => this.ctx.sessionController.modelCatalog() }
+      models: () => this.ctx.sessionController.modelCatalog(),
+      dispatchInfo: (ticketId: string) => this.botmuxExecutor.sessionOf(ticketId) }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }

@@ -391,6 +391,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/overview.tsx` | The overview |
 | `src/client/source.tsx`, `trigger.tsx`, `eval.tsx`, `execution.tsx` | One file per stage: its status, and its settings where it has some |
 | `src/client/thread.tsx`, `ticket.tsx` | The record pages: a Thread with its timeline, and a Ticket with its authorization, Inputs and Assignments |
+| `src/client/kanban.tsx` | The Kanban board tab: each open Ticket with its ticket↔session dispatch link (botmux Feishu group or worker Session), polling the existing `GET tickets` API (009 §5.5) |
+| `src/client/kanban-dispatch.ts` | Pure ticket↔session dispatch-link derivation for the Kanban view: dev tickets link to their botmux Feishu group by `chatId`, office tickets to their in-Host worker Session by the `worker-<ticketId>` convention (009 §5.5) |
+| `src/client/kanban-dispatch.test.ts` | Tests of the dispatch-link derivation and the `sessionProjections` fold availability (009 §5.5) |
 | `src/client/settings.tsx` | The Settings tab: the group navigation and the group on screen |
 | `src/client/settings-kit.tsx` | The building blocks of settings blocks: the settings the stage groups share, `useBlockDraft`, the fields, among them a Source kind's, and the history of saves |
 | `src/client/prompts.tsx` | The Prompts settings: the page owns the view it read and its editor the draft, and the Edit, Full prompt and History tabs render from them; a built-in part's editor shows a changed default and keeps or drops the override |

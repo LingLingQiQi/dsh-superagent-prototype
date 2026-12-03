@@ -116,6 +116,12 @@ const TEXT = {
   'tab.trigger': ['触发', 'Trigger'],
   'tab.eval': ['评估', 'Eval'],
   'tab.execution': ['执行', 'Execution'],
+  'tab.kanban': ['看板', 'Kanban'],
+  // Kanban (ticket↔session dispatch board, 009 §5.5)
+  kanbanIntro: ['工单看板：开发工单链接到 botmux 飞书群，办公工单链接到 Host 内 worker 会话。', 'Ticket board: dev tickets link to their botmux Feishu group; office tickets link to their in-Host worker Session.'],
+  kanbanEmpty: ['没有进行中的工单。', 'No open Tickets.'],
+  kanbanDispatch: ['分发', 'Dispatch'],
+  kanbanOpenSession: ['打开 worker 会话', 'Open worker Session'],
   // Overview
   sourceError: ['{source} 来源异常', '{source} Source failing'],
   needsYouNone: ['没有待处理的工单。', 'No pending Tickets.'],

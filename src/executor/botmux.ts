@@ -99,6 +99,12 @@ export class BotmuxExecutor implements Executor {
     }
   }
 
+  /** The botmux session bound to a ticket, if any (`chatId` = Feishu group, `headlessId` = botmux headless session). Exposed so the ticket view can derive dispatch links (009 §5.5). */
+  sessionOf(ticketId: string): { chatId?: string; headlessId?: string } | undefined {
+    const session = this.active.get(ticketId)
+    return session ? { ...session.chatId ? { chatId: session.chatId } : {}, headlessId: session.headlessId } : undefined
+  }
+
   install(): void { /* no host event subscriptions; polling is per-session */ }
   resume(): void {
     // Reconcile after a host restart: re-poll persisted active sessions (without re-firing assignmentStarted — the
