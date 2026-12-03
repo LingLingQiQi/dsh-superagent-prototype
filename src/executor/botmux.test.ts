@@ -1,0 +1,167 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { BotmuxExecutor, type BotmuxExecutorHost } from './botmux.ts'
+import type { BotmuxRunner } from './botmux-cli.ts'
+import type { Assignment, Ticket, TicketInput } from '../core/index.ts'
+
+const POLL = 5000
+
+function ticket(id: string, _actor = 'ou_owner'): Ticket {
+  return {
+    id, title: `Ticket ${id}`, decisionId: 'd1',
+    mandate: { strength: 'request', basis: { rules: [] } } as never,
+    channels: [], assignments: [{ id: `a_${id}`, state: 'pending', createdAt: '2026-12-03T00:00:00Z' }],
+    // At launch `ticket.inputs` is empty: the origin Trigger lives in `ticket.origin.triggerId` (mirrors DshExecutor's
+    // `sourceTrigger`), so the prompt is built from it, not from `inputs`. Follow-up Inputs arrive later via `deliver`.
+    inputs: [], undelivered: [], origin: { triggerId: `t_${id}`, triggerIds: [`t_${id}`] },
+    // `assignment` is deliberately empty: the prompt must come from the trigger text, not this field (see launch).
+    execution: { name: `w-${id}`, directory: `/work/w-${id}`, assignment: '' },
+    createdAt: '2026-12-03T00:00:00Z', updatedAt: '2026-12-03T00:00:00Z',
+  } as unknown as Ticket
+}
+
+function makeHost(over: Partial<BotmuxExecutorHost> = {}) {
+  const engine = {
+    assignmentStarted: vi.fn(), report: vi.fn(), turnEnded: vi.fn(),
+    deliveryFailed: vi.fn(), inputsDelivered: vi.fn(), inputsRead: vi.fn(), assignmentInterrupted: vi.fn(),
+  }
+  const tickets = new Map<string, Ticket>()
+  const triggers = new Map<string, { id: string; source: string; actor: { id: string }; text: string }>()
+  const store = {
+    tickets: { get: (id: string) => tickets.get(id), open: () => [...tickets.values()] },
+    triggers: { get: (id: string) => triggers.get(id) },
+    atomic: <T>(work: () => T): T => work(), afterCommit: (action: () => void) => action(),
+  }
+  const sessions = { relay: vi.fn() }
+  const host = {
+    engine, store, machine: { stateDir: '/state' }, lifetime: new AbortController().signal,
+    sessions, runner: async () => ({ stdout: '', exitCode: 0 }),
+    sourceLink: async () => ({}),   // default: no source url; tests that need it override via makeHost
+    bot: 'cli_app', workingDir: '/repo', allowedActors: new Set(['ou_owner']), confirmedActors: new Set(['ou_owner']),
+    maxConcurrent: 3,
+    execution: (t: Ticket) => t.execution ?? { name: 'w', directory: '/work', assignment: '' },
+    ...over,
+  } as unknown as BotmuxExecutorHost
+  return { host, engine, tickets, triggers, sessions }
+}
+
+/** A trigger stored under `t_<id>` with the given actor + request text (the text becomes the botmux prompt). */
+const trigger = (id: string, actor: string, text: string) =>
+  ({ id: `t_${id}`, source: 'feishu', actor: { id: actor }, text })
+
+describe('BotmuxExecutor.launch', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('dispatches to botmux, reports progress, and reports ready + turnEnded on completion', async () => {
+    const responses = [
+      JSON.stringify({ ok: true, created: { headlessId: 'hl_1', sessionId: 'sess_1' }, trigger: { triggerId: 'trg_1', action: 'queued' } }), // launch runSession
+      JSON.stringify({ ok: true, sessionId: 'sess_1', chatId: 'oc_t1' }),                                                                     // launch publish --create-group
+      JSON.stringify({ state: 'running' }),                                                                                                    // poll 1: running
+      JSON.stringify({ state: 'completed', output: { content: 'shipped PR #4' } }),                                                            // poll 2: completed → ready
+    ]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    tickets.set('t1', ticket('t1')); triggers.set('t_t1', trigger('t1', 'ou_owner', 'build the login page'))
+    const ex = new BotmuxExecutor(host)
+
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('t1', 'a_t1')
+    expect(engine.assignmentStarted).toHaveBeenCalledWith('t1', 'a_t1')
+    // publish bound the session to a Feishu group; its chat id is surfaced in the progress report (009 §5.2 step 4).
+    expect(engine.report).toHaveBeenCalledWith('t1', expect.objectContaining({ state: 'progress', summary: expect.stringContaining('oc_t1') }))
+
+    await vi.advanceTimersByTimeAsync(POLL)   // first poll: running
+    expect(engine.report).not.toHaveBeenCalledWith('t1', expect.objectContaining({ state: 'ready' }))
+    await vi.advanceTimersByTimeAsync(POLL)   // second poll: completed
+    expect(engine.report).toHaveBeenCalledWith('t1', expect.objectContaining({ state: 'ready', summary: 'shipped PR #4' }))
+    expect(engine.turnEnded).toHaveBeenCalledWith('t1', 'a_t1')
+  })
+
+  it('continues (with a warning) when Feishu group creation fails — best-effort publish', async () => {
+    const responses = [
+      JSON.stringify({ ok: true, created: { headlessId: 'hl_9', sessionId: 'sess_9' }, trigger: { triggerId: 'trg_9' } }), // runSession
+      JSON.stringify({ ok: false, error: 'create-group did not return a chat id' }),                                          // publish fails
+      JSON.stringify({ state: 'completed', output: { content: 'done' } }),                                                    // poll → ready
+    ]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    tickets.set('p9', ticket('p9')); triggers.set('t_p9', trigger('p9', 'ou_owner', 'ship it'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('p9', 'a_p9')
+    expect(engine.assignmentStarted).toHaveBeenCalledWith('p9', 'a_p9')   // not killed: Claude Code is already running
+    expect(engine.report).toHaveBeenCalledWith('p9', expect.objectContaining({ state: 'progress', summary: expect.stringContaining('WARNING') }))
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(engine.report).toHaveBeenCalledWith('p9', expect.objectContaining({ state: 'ready' }))   // result still reaches the owner
+  })
+
+  it('writes the trigger text (NOT execution.assignment) as the prompt', async () => {
+    // Guards against the empty-prompt regression: execution.assignment is '' on this ticket.
+    const seen: string[][] = []
+    const runner: BotmuxRunner = async (argv) => { seen.push(argv); return { stdout: JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't' } }), exitCode: 0 } }
+    const { host, tickets, triggers } = makeHost({ runner })
+    tickets.set('p1', ticket('p1')); triggers.set('t_p1', trigger('p1', 'ou_owner', 'refactor the auth module'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('p1', 'a_p1')
+    const promptFile = seen[0]![seen[0]!.indexOf('--prompt-file') + 1]!
+    expect(await readFile(promptFile, 'utf8')).toContain('refactor the auth module')
+  })
+
+  it('refuses a sender not in allowedActors with a failed report and never dispatches', async () => {
+    const runner = vi.fn<BotmuxRunner>()
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    tickets.set('t2', ticket('t2')); triggers.set('t_t2', trigger('t2', 'ou_stranger', 'do something'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('t2', 'a_t2')
+    expect(runner).not.toHaveBeenCalled()
+    expect(engine.report).toHaveBeenCalledWith('t2', expect.objectContaining({ state: 'failed' }))
+    expect(engine.assignmentStarted).not.toHaveBeenCalled()
+  })
+
+  it('holds (waiting) an allowed-but-unconfirmed sender and never dispatches (first-dispatch gate)', async () => {
+    const runner = vi.fn<BotmuxRunner>()
+    const { host, engine, tickets, triggers } = makeHost({ runner, confirmedActors: new Set<string>() })
+    tickets.set('t4', ticket('t4')); triggers.set('t_t4', trigger('t4', 'ou_owner', 'first dispatch'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('t4', 'a_t4')
+    expect(runner).not.toHaveBeenCalled()
+    expect(engine.assignmentStarted).not.toHaveBeenCalled()   // assignment stays pending; resume() re-launches after confirmation
+    expect(engine.report).toHaveBeenCalledWith('t4', expect.objectContaining({ state: 'waiting' }))
+  })
+
+  it('reports failed when botmux runSession fails', async () => {
+    const runner: BotmuxRunner = async () => ({ stdout: JSON.stringify({ ok: false, error: 'no online botmux daemon; run botmux start first' }), exitCode: 1 })
+    const { host, engine, tickets, triggers } = makeHost({ runner })
+    tickets.set('t3', ticket('t3')); triggers.set('t_t3', trigger('t3', 'ou_owner', 'build it'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('t3', 'a_t3')
+    expect(engine.report).toHaveBeenCalledWith('t3', expect.objectContaining({ state: 'failed', summary: expect.stringContaining('no online botmux daemon') }))
+    expect(engine.assignmentStarted).not.toHaveBeenCalled()
+  })
+
+  it('defers launch while at the concurrency cap', async () => {
+    const responses = [JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't' } })]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? JSON.stringify({ state: 'running' }), exitCode: 0 })
+    const { host, engine, tickets, triggers } = makeHost({ runner, maxConcurrent: 1 })
+    tickets.set('a', ticket('a')); tickets.set('b', ticket('b'))
+    triggers.set('t_a', trigger('a', 'ou_owner', 'task a')); triggers.set('t_b', trigger('b', 'ou_owner', 'task b'))
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('a', 'a_a')
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('b', 'a_b')
+    expect(engine.assignmentStarted).toHaveBeenCalledTimes(1)   // only 'a' dispatched; 'b' deferred
+  })
+})
+
+describe('BotmuxExecutor.start', () => {
+  it('defers launch through store.afterCommit (not synchronously)', () => {
+    const afterCommit = vi.fn()   // does NOT fire the action: proves launch is deferred, not called inline
+    const { host } = makeHost({ store: {
+      tickets: { get: () => undefined, open: () => [] }, triggers: { get: () => undefined },
+      atomic: (w: () => void) => w(), afterCommit,
+    } as never })
+    const ex = new BotmuxExecutor(host)
+    ex.start(ticket('s1'), { id: 'a_s1', state: 'pending', createdAt: '' } as unknown as Assignment)
+    expect(afterCommit).toHaveBeenCalledTimes(1)   // start deferred launch through store.afterCommit
+  })
+})
