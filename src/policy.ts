@@ -6,7 +6,7 @@ import { LIMITS } from './limits.ts'
 import { z } from 'zod'
 import { ADMISSION_DEFAULTS, type Admission, type AdmissionCell, type AdmissionRow } from './admission.ts'
 import { key, type AssessmentOutcome, type Mandate, type Policy, type PolicyEffect, type SourceScope, type Strength, type Thread, type Ticket,
-  type Trigger, type ActorRef, type GateResult } from './core/index.ts'
+  type Trigger, type ActorRef, type AcceptMode, type GateResult } from './core/index.ts'
 import { sameName } from './infra/text.ts'
 import { WORKER_COMMANDS } from './infra/environment.ts'
 
@@ -74,7 +74,20 @@ export const AllowedSchema = z.object({ id: z.string().trim().min(1).max(200), n
 const Weak = z.enum(['inferred', 'ignore'])
 export const AdmissionRowSchema: z.ZodType<AdmissionRow> = z.object({ listedUnaddressed: Weak.optional(), unlistedAddressed: z.enum(['explicit', 'inferred', 'ignore']).optional(), unlistedUnaddressed: Weak.optional() }).strict()
 export const AdmissionTableSchema = z.record(z.string(), AdmissionRowSchema)
-export const SourcePolicySchema = z.object({ allowed: z.array(AllowedSchema).default([]), admission: AdmissionTableSchema.default({}) }).catchall(z.unknown())
+export const SourcePolicySchema = z.object({
+  allowed: z.array(AllowedSchema).default([]),
+  admission: AdmissionTableSchema.default({}),
+  /** Per-source accept mode: `inherit` (or unset) falls back to the global `eval.mode`; the others override it for this Source.
+   *  Optional (not default) so a Source part that does not set these parses WITHOUT emitting new keys — this keeps existing
+   *  per-Source strict schemas (which only know their own fields) from rejecting them, leaves `policyVersion` unchanged for
+   *  settings that do not use the feature, and preserves existing `toEqual` assertions. `sourceAcceptMode`/`confirmDispatch` treat
+   *  `undefined` as the default (`inherit`/`off`/`[]`). */
+  acceptMode: z.enum(['inherit', 'off', 'observe', 'auto']).optional(),
+  /** First-dispatch confirmation gate: `off` (or unset) or `enforce` (a first dispatch from an unconfirmed actor requires confirmation). */
+  confirmDispatch: z.enum(['off', 'enforce']).optional(),
+  /** Actors already confirmed for first-dispatch under `confirmDispatch: 'enforce'`. */
+  confirmed: z.array(AllowedSchema).optional(),
+}).catchall(z.unknown())
 export type SourcePolicy = z.infer<typeof SourcePolicySchema>
 export const PolicyConfigSchema = z.object({
   rules: z.array(RuleSchema).refine(rules => new Set(rules.map(rule => rule.id)).size === rules.length, 'Duplicate rule IDs').default(DEFAULT_RULES),
@@ -125,6 +138,17 @@ export function listedBot(settings: Settings, actor: ActorRef): z.infer<typeof A
   return bots.find(entry => sameName(entry.id, actor.id))
 }
 export const anyoneAllowed = (settings: Settings): boolean => Object.values(settings.policy.sources).some(part => part.allowed.length > 0)
+/** The effective accept mode for `source`: its own `acceptMode` when set (not `inherit`), else the global `eval.mode`. */
+export function sourceAcceptMode(settings: Settings, source: string): AcceptMode {
+  const m = settings.policy.sources[source]?.acceptMode
+  return m && m !== 'inherit' ? m : settings.eval.mode
+}
+/** First-dispatch confirmation gate: `off` when not enforced, `auto` when the actor is in the Source's `confirmed` list, else `required`. */
+export function confirmDispatch(settings: Settings, source: string, actor: ActorRef): 'off' | 'auto' | 'required' {
+  const s = settings.policy.sources[source]
+  if (!s || s.confirmDispatch !== 'enforce') return 'off'
+  return (s.confirmed ?? []).some(c => sameName(c.id, actor.id)) ? 'auto' : 'required'
+}
 const senderName = (entry: z.infer<typeof AllowedSchema>): string => entry.name || entry.id
 
 /** Check whether a thread has tickets of its own (excluding context-only subscriptions). */
@@ -166,9 +190,9 @@ export function policyEffects(tickets: readonly Ticket[], old: Settings, now: Se
 /** Build the active Policy for gating incoming Triggers and revalidating existing Ticket Mandates. */
 export function settingsPolicy(settings: Settings, sources: SourceScope): Policy {
   const version = policyVersion(settings)
-  const mode = settings.eval.mode
   /** Gate non-human triggers: only listed bots (as inferred candidates) and senderless system/CI events may pass; other bots are rejected. */
   const machineGate = (trigger: Trigger): GateResult => {
+    const mode = sourceAcceptMode(settings, trigger.source)
     const bot = trigger.actor.id ? listedBot(settings, trigger.actor) : undefined
     if (trigger.actor.id && !bot) return { admissible: false, reason: 'not_human' }
     const scope = listened(sources, trigger.source, trigger.meta)
@@ -190,6 +214,7 @@ export function settingsPolicy(settings: Settings, sources: SourceScope): Policy
     version, paused: settings.paused, evalTimeoutMs: settings.eval.timeoutSeconds * 1000,
     gate(trigger: Trigger, thread, tickets) {
       if (!trigger.human) return machineGate(trigger)
+      const mode = sourceAcceptMode(settings, trigger.source)
       const allowed = allowedSender(settings, trigger.actor)
       const scope = listened(sources, trigger.source, trigger.meta)
       const row = scope.listened ? scope.row : undefined
@@ -209,11 +234,14 @@ export function settingsPolicy(settings: Settings, sources: SourceScope): Policy
       if (admission === 'inferred' && mode !== 'off') return { admissible: true, strength: 'inferred', basis: { ...basis, observation: { mode } } }
       return { admissible: false, reason: !allowed ? 'not_a_member' : receivable && admission === 'ignore' ? 'admission_ignored' : 'no_mention' }
     },
-    admitsInferred: rules => mode === 'auto' && rules.length > 0 && rules.every(id => settings.policy.rules.some(rule => rule.enabled && rule.id === id)),
+    admitsInferred: (source, rules) => sourceAcceptMode(settings, source) === 'auto'
+      && rules.length > 0 && rules.every(id => settings.policy.rules.some(rule => rule.enabled && rule.id === id)),
+    confirmDispatch: (source, actor) => confirmDispatch(settings, source, actor),
     revalidate(mandate: Mandate) {
       // Revalidation rules follow docs/002 (Eval path; Resume revalidates).
       const { basis } = mandate
       const { source } = basis
+      const mode = sourceAcceptMode(settings, source ?? '')
       const current = source && basis.scope ? listened(sources, source, basis.scope) : undefined
       if (current && !current.listened) return false
       const rulesOn = (rules: string[] | undefined) => (rules ?? []).every(id => settings.policy.rules.some(rule => rule.enabled && rule.id === id))

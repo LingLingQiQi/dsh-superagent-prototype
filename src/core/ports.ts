@@ -1,5 +1,5 @@
 /** Ports the core depends on. Sources, policies, assessors, executors, and channels are project-specific. */
-import type { Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Strength, Thread, Ticket, TicketEndBy, TicketOutcome, Trigger }
+import type { ActorRef, Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Strength, Thread, Ticket, TicketEndBy, TicketOutcome, Trigger }
   from './model.ts'
 import type { Reason } from './reasons.ts'
 
@@ -13,15 +13,17 @@ export interface SourceScope {
   scope(input: { source: string; meta: Record<string, unknown> }): ScopeResult
 }
 
-/** Versioned rules; `gate` decides who may originate work. Source scope is not part of Policy. */
+/** Versioned rules; `gate` decides who may originate work. The SourceScope (listener) is not part of Policy, but the source string is passed to per-source methods. */
 export interface Policy {
   version: string
   paused: boolean
   gate(trigger: Trigger, thread: Thread, tickets: Ticket[]): GateResult
   /** Re-check a mandate's gate-layer basis under this policy, such as before an ended ticket resumes. */
   revalidate(mandate: Mandate): boolean
-  /** Whether an inferred candidate may be accepted on the rules its assessment matched: assessments accept, and each rule is enabled. */
-  admitsInferred(rules: readonly string[]): boolean
+  /** Whether an inferred candidate from `source` may be accepted on the rules its assessment matched, per that Source's acceptMode (defaulting to global eval.mode). */
+  admitsInferred(source: string, rules: readonly string[]): boolean
+  /** First-dispatch confirmation gate: `off` when not enforced, `auto` when the actor is already confirmed, else `required`. */
+  confirmDispatch(source: string, actor: ActorRef): 'off' | 'auto' | 'required'
   /** How long an assessor may take before an eval is recorded as unavailable. */
   evalTimeoutMs: number
 }

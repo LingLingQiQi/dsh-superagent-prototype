@@ -295,10 +295,11 @@ describe('assessment outcomes', () => {
     expect(() => assessmentOutcome({ ...accept(auto), intent_evidence: null }, auto, 'inferred')).toThrow('Acceptance requires intent_evidence')
     const scope = { scope: () => ({ listened: true as const, observed: true }) }
     const enabled = auto.policy.rules.find(rule => rule.enabled)!.id
-    expect(settingsPolicy(auto, scope).admitsInferred([enabled])).toBe(true)
-    expect(settingsPolicy(auto, scope).admitsInferred(['unknown'])).toBe(false)
-    expect(settingsPolicy(auto, scope).admitsInferred([])).toBe(false)
-    expect(settingsPolicy(settings('observe'), scope).admitsInferred([enabled])).toBe(false)
+    // admitsInferred is source-aware (009 §5.7); these settings configure no per-source acceptMode, so it falls back to eval.mode for any source.
+    expect(settingsPolicy(auto, scope).admitsInferred('feishu', [enabled])).toBe(true)
+    expect(settingsPolicy(auto, scope).admitsInferred('feishu', ['unknown'])).toBe(false)
+    expect(settingsPolicy(auto, scope).admitsInferred('feishu', [])).toBe(false)
+    expect(settingsPolicy(settings('observe'), scope).admitsInferred('feishu', [enabled])).toBe(false)
   })
 })
 

@@ -293,7 +293,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/index.ts` | The main plugin entry: reads the machine settings, starts the Runtime, and gives it the restart that a save of a Source's account uses |
 | `src/deployment.ts` | The plugin `Config` and `Machine`; `resolveDeployment` and `resolveFeishuBot` read the repository and the accounts from the Source settings, each CLI run as Executor shells run it; `SETUP_FIELDS` lists the Source fields setup reads. The code names no person, account or organization |
 | `src/setup.ts` | Setup problems: `SetupError`, with a code, the place that fixes it and the English text the log, the main Session and the panel share |
-| `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation |
+| `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation; `sourceAcceptMode`/`confirmDispatch` make accept mode and the first-dispatch gate per-source (009 §5.7) |
+| `src/policy.test.ts` | Tests for the Policy: office ingress auto-accept under `eval.mode=auto` (009 §5.7/§8 P3), and per-source `acceptMode`/`confirmDispatch` gating with the `inherit` fallback (009 §5.7/§8 P4) |
 | `src/admission.ts` | The admission table's values, each cell's options and defaults, shared with the panel |
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
@@ -356,6 +357,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/executor/office-execution.ts` | `officeExecution`: builds an office ticket's Execution — a scratch directory under `<stateDir>/office` (never a git worktree), a stable `office-<id>` name, and an assignment carrying the routing note |
 | `src/executor/office-execution.test.ts` | Tests for `officeExecution`: scratch directory under `<stateDir>/office`, `office-<id>` naming, and the routing note in the assignment |
 | `src/executor/dsh-office.test.ts` | Tests for DshExecutor's source-aware `prepare`/`prepareDirectory`: office routes to a scratch directory and skips the prepare command (no spawn); github is unchanged (worktree root, prepare command runs) |
+| `src/executor/office-visibility.test.ts` | Tests that an office ticket's `DshExecutor.launch` registers a `worker-<ticketId>` session with the office scratch cwd and `worker` role (sidebar visibility, 009 §5.4/§6 #2), and a regression re-assert of the kanban office dispatch link |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/executor/botmux-cli.ts` | A thin wrapper over the `botmux headless` CLI: `BotmuxCli` (`runSession`, `result`, `send`, `publish`), the injectable `BotmuxRunner`, the `DispatchResult`/`PollResult`/`TriggerState`/`PublishResult` types, and `writePromptFile`; free of the DSH Cordis runtime so it is unit-testable with a fake runner |
 | `src/executor/botmux-cli.test.ts` | Tests for `BotmuxCli.runSession`/`result`/`send`/`publish` and `writePromptFile`, exercising the real code through a fake `BotmuxRunner` |
