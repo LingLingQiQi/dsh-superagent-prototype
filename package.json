@@ -17,6 +17,7 @@
     "./github-watch": "./lib/github-watch.js",
     "./feishu-watch": "./lib/feishu-watch.js",
     "./desktop-watch": "./lib/desktop-watch.js",
+    "./office-watch": "./lib/office-watch.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },

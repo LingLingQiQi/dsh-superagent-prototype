@@ -22,6 +22,7 @@ import type { TextCache } from './cache.ts'
 import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
 import { desktopTrigger } from '../sources/desktop.ts'
+import { officeTrigger } from '../sources/office.ts'
 import { policyHistory } from './settings-history.ts'
 import { overview } from './views/overview.ts'
 import { settingsView } from './views/settings.ts'
@@ -164,6 +165,11 @@ function routes(runtime: HttpHost): Routes {
     'POST desktop/ingest': async ({ body }) => {
       const input = z.object({ text: z.string(), actor: z.string(), thread: z.string(), cwd: z.string().optional() }).parse(await body())
       runtime.receive(desktopTrigger(input))
+      return { ok: true }
+    },
+    'POST office/ingest': async ({ body }) => {
+      const input = z.object({ text: z.string(), actor: z.string(), thread: z.string() }).parse(await body())
+      runtime.receive(officeTrigger(input))
       return { ok: true }
     },
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),

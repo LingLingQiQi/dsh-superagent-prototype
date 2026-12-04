@@ -352,7 +352,10 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/sources.ts` | The Source status: each Source instance's state, its last day's counts, and what it filtered and dropped in that day |
 | `src/app/views/settings.ts` | The settings page's view: each block with its revision, each Source's settings with its kind's form, and the execution environment |
 | `src/app/views/overview.ts` | The overview: Tickets that need a person, problems, the last day's flow and the Executor's load |
-| `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
+| `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions`; `prepare`/`prepareDirectory` add an office-source branch that runs in a scratch directory (no worktree, no `executor.prepare`), reusing DshExecutor (P3 §9 #3) |
+| `src/executor/office-execution.ts` | `officeExecution`: builds an office ticket's Execution — a scratch directory under `<stateDir>/office` (never a git worktree), a stable `office-<id>` name, and an assignment carrying the routing note |
+| `src/executor/office-execution.test.ts` | Tests for `officeExecution`: scratch directory under `<stateDir>/office`, `office-<id>` naming, and the routing note in the assignment |
+| `src/executor/dsh-office.test.ts` | Tests for DshExecutor's source-aware `prepare`/`prepareDirectory`: office routes to a scratch directory and skips the prepare command (no spawn); github is unchanged (worktree root, prepare command runs) |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/executor/botmux-cli.ts` | A thin wrapper over the `botmux headless` CLI: `BotmuxCli` (`runSession`, `result`, `send`, `publish`), the injectable `BotmuxRunner`, the `DispatchResult`/`PollResult`/`TriggerState`/`PublishResult` types, and `writePromptFile`; free of the DSH Cordis runtime so it is unit-testable with a fake runner |
 | `src/executor/botmux-cli.test.ts` | Tests for `BotmuxCli.runSession`/`result`/`send`/`publish` and `writePromptFile`, exercising the real code through a fake `BotmuxRunner` |
@@ -383,6 +386,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/feishu-image.ts` | Reads a Feishu message's image as an attachment for the assessing Session |
 | `src/sources/desktop.ts` | The desktop kind and plugin entry, exported as `./desktop-watch`: ingests from / renders to the dsh Web UI superagent panel (009 §5.3) |
 | `src/sources/desktop.test.ts` | Gate-keeper spike: a BotmuxExecutor report reaches the panel via outbox → `desktopKind.channel.send` (009 §5.3), and `desktopTrigger` construction |
+| `src/sources/office.ts` | The office kind and plugin entry, exported as `./office-watch`: ingests office requests (docs/research/oncall) from the panel and reuses DshExecutor in a scratch directory; `officeTrigger` for `POST office/ingest`; an `allowed`-actor policy part (P3 §9 #3) |
+| `src/sources/office.test.ts` | Tests for the office kind: `kind === 'office'`, an `allowed`-actor policy schema, the `office` health entry, and that office routes to the DshExecutor backend via the CompositeExecutor default (not a BOTMUX source) |
 | `src/client/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
 | `src/client/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
 | `src/client/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent restarts |
@@ -409,7 +414,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `src/client/client.css`, `css.d.ts` | The panel's stylesheet, loaded as text |
 
-`src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. The bundle's `cordis.patch.yml` inserts the plugins, with Feishu and desktop disabled.
+`src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. The bundle's `cordis.patch.yml` inserts the plugins, with Feishu, desktop and office disabled.
 
 ## Tests
 

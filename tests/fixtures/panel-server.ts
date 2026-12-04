@@ -294,6 +294,7 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET state': { answer: stateView },
   'GET overview': { answer: overviewView },
   'POST desktop/ingest': { body: true, answer: () => ({ ok: true }) },
+  'POST office/ingest': { body: true, answer: () => ({ ok: true }) },
   'GET search': { query: ['q'], answer: async ({ query }) => {
     const q = query.q ?? ''
     await server.searching?.(q)
