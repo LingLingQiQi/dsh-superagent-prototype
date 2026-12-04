@@ -332,6 +332,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/context.ts` | The built-in prompt text, read from `prompts/`, and the transcript entries Sessions read |
 | `src/app/skill-files.ts` | Packaged text: `promptFile`, which joins a file's one-sentence lines into paragraphs, and the bundled skills |
 | `src/app/sessions.ts` | Sessions |
+| `src/app/workspace.ts` | Multi-project workspace grouping (009 §5.6/§8 P4): `groupSessionsByWorkspace` groups live sessions by their creation `cwd` (one workspace per project root) into `WorkspaceGroup` entries the dsh-desktop sidebar consumes via `workspace.list`/`workspace.follow`. Per-project skills are not stored on the workspace — dev-ticket skills are discovered from the cwd by botmux `discoverProjectSkills`, office-worker skills by the prototype skill scope |
+| `src/app/workspace.test.ts` | Tests for `groupSessionsByWorkspace`: grouping by cwd, the `null`-cwd fallback group, and `workspaceId === cwd` so cwd-based skill discovery can reuse it |
 | `src/app/delivery.ts` | `AgentDelivery`: delivers a message to a DeepSeek Harness agent once per request id, also across a restored Session |
 | `src/app/retry-health.ts` | `RetryHealth`: which Sessions wait on a model budget retry, for the `models` health entry |
 | `src/app/role-models.ts` | Resolves the Eval and Executor models, and seeds a new Session with its role's model |
