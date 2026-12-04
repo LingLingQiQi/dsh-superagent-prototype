@@ -241,11 +241,14 @@ export class BotmuxExecutor implements Executor {
       this.report(ticketId, 'progress', 'Follow-up dispatched to botmux.')
       return
     }
-    // All turns drained, or a failed/interrupted turn: tear down exactly once.
+    // All turns drained, or a failed/interrupted turn: tear down exactly once. The terminal callbacks
+    // (turnEnded/assignmentInterrupted/fail) fire BEFORE the session deletion is persisted: if the host crashes in
+    // between, the session remains in botmux-sessions.json so resume() re-polls it and re-discovers the terminal state
+    // (the idempotent Outbox drops the duplicate ready message). Persisting the deletion first would orphan a running
+    // assignment that nothing re-polls (009 §9 #7/#8).
     this.stopPolling(ticketId)
     this.inflight--
     this.active.delete(ticketId)
-    this.persist()
     if (result.state === 'completed') {
       this.report(ticketId, 'ready', result.output?.trim() || 'Dev completed in botmux.')
       this.host.engine.turnEnded(ticketId, session.assignmentId)
@@ -254,10 +257,16 @@ export class BotmuxExecutor implements Executor {
     } else {
       this.fail(ticketId, result.error || `botmux session ${result.state}`)
     }
+    this.persist()
   }
 
   /** Records a report, sends the summary to the ticket's origin Channel via outbox, and relays it to the main Session for terminal states. */
   private report(ticketId: string, state: ReportState, summary: string): void {
+    // reportSeq increments once per report (every state) so each outbox id is unique. Incrementing only on terminal
+    // states left two consecutive `progress` reports (launch + a queued follow-up advancing in tick) sharing one id, and
+    // the idempotent Outbox silently dropped the second — hiding the follow-up dispatch confirmation from the user's
+    // Channel (009 §7.1).
+    const seq = this.reportSeq++
     this.host.store.atomic(() => {
       this.host.engine.report(ticketId, { state, summary })
       // Send the dispatch confirmation + result to the origin Channel so the user sees it where they asked (009 §5.2/§5.3).
@@ -265,14 +274,14 @@ export class BotmuxExecutor implements Executor {
       const origin = ticket && this.host.store.triggers.get(ticket.origin.triggerId)
       if (origin?.channel) {
         this.host.outbox.send({
-          id: key('botmux-channel', ticketId, state, String(this.reportSeq)),
+          id: key('botmux-channel', ticketId, state, String(seq)),
           channel: origin.channel, text: summary,
           kind: state === 'ready' || state === 'failed' || state === 'dropped' ? 'reply' : 'notice',
           ticketId,
         })
       }
       if (state === 'ready' || state === 'failed' || state === 'dropped') {
-        this.host.sessions.relay(key('botmux-report', ticketId, state, String(this.reportSeq++), summary.slice(0, 80)), summary)
+        this.host.sessions.relay(key('botmux-report', ticketId, state, String(seq), summary.slice(0, 80)), summary)
       }
     })
   }

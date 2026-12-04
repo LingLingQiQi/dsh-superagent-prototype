@@ -139,24 +139,29 @@ export class Runtime extends Service implements SourceHost {
         return { stdout: handle.collected.stdout?.readFrom(0).text ?? '', exitCode: exitCode ?? -1 }
       }
       // BotmuxExecutor governance (009 §5.7/§8 P4) is read from Settings via botmuxHostConfig, replacing the P1
-      // provisional env-var wiring (which was never persisted or hot-reloaded). store.settings() reads fresh, so a
-      // dispatch-settings change hot-reloads without a restart.
+      // provisional env-var wiring (which was never persisted or hot-reloaded). The governance fields below are getters
+      // that re-read botmuxHostConfig(store) on each launch/deliver: store.settings() returns freshly parsed settings,
+      // so a dispatch-settings change (maxConcurrent, allowed/confirmed actors, workingDir, bot) hot-reloads without a
+      // restart. BotmuxExecutor reads these at start/deliver time rather than caching them in its constructor, so the
+      // getters are honored on every dispatch.
       const botmuxCfg = botmuxHostConfig(store)
       const botmuxExecutor = this.botmuxExecutor = new BotmuxExecutor({
         get engine() { return runtime.engine }, store, machine, lifetime: this.lifetime, sessions, sourceLink: link,
         runner: botmuxRunner,
-        bot: botmuxCfg.bot,
-        workingDir: botmuxCfg.workingDir || machine.stateDir,
-        allowedActors: botmuxCfg.allowedActors,
-        confirmedActors: botmuxCfg.confirmedActors,
-        maxConcurrent: botmuxCfg.maxConcurrent,
+        get bot() { return botmuxHostConfig(store).bot },
+        get workingDir() { return botmuxHostConfig(store).workingDir || machine.stateDir },
+        get allowedActors() { return botmuxHostConfig(store).allowedActors },
+        get confirmedActors() { return botmuxHostConfig(store).confirmedActors },
+        get maxConcurrent() { return botmuxHostConfig(store).maxConcurrent },
         execution: (ticket, outcome) => ticketExecution(ticket, outcome, store.settings(), machine.stateDir),
         get outbox() { return runtime.outbox },
       })
       // When botmux is unconfigured (dispatch.botmux.bot empty), Feishu/desktop tickets fall back to DshExecutor: the
       // composite's botmux backend delegates start/deliver/stop/prepare to dshExecutor with no-op lifecycle, so
       // install/resume/shutdown/dispose run once and existing behavior is preserved. botmux dispatch is disabled until
-      // configured (009 §9 risk #9).
+      // configured (009 §9 risk #9). Backend selection is a construction-time decision (which object is installed), so
+      // toggling botmux on/off still requires a restart; governance tuning within a configured backend hot-reloads via
+      // the getters above.
       const bot: string = botmuxCfg.bot
       const botmuxBackend: RoutedExecutor = bot !== '' ? botmuxExecutor : {
         start: (ticket, assignment) => dshExecutor.start(ticket, assignment),

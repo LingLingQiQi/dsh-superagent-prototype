@@ -222,6 +222,41 @@ describe('BotmuxExecutor.deliver', () => {
     expect(sent.some(s => s.includes('add logging') && s.includes('https://feishu/example/t_t2'))).toBe(true)
     expect(engine.inputsDelivered).toHaveBeenCalledWith('d2', 'a_d2', ['in_t2'])
   })
+
+  it('sends each progress report to the Channel with a DISTINCT outbox id (no silent dedup, 009 §7.1)', async () => {
+    // Regression: reportSeq once incremented only on terminal states, so launch's progress report and a queued
+    // follow-up's progress report shared one outbox id; the idempotent Outbox dropped the second, hiding the
+    // follow-up dispatch confirmation from the user's Channel.
+    const responses = [
+      JSON.stringify({ ok: true, created: { headlessId: 'hl', sessionId: 's' }, trigger: { triggerId: 't1' } }), // launch runSession
+      JSON.stringify({ ok: true, sessionId: 's', chatId: 'oc_c1' }),                                              // launch publish
+      JSON.stringify({ ok: true, trigger: { triggerId: 't2' } }),                                                 // deliver send
+      JSON.stringify({ state: 'completed', output: { content: 'turn1 done' } }),                                  // poll t1 → advance (progress #2)
+      JSON.stringify({ state: 'completed', output: { content: 'all done' } }),                                    // poll t2 → ready
+    ]
+    let i = 0
+    const runner: BotmuxRunner = async () => ({ stdout: responses[i++] ?? '', exitCode: 0 })
+    // The outbox mimics the real Outbox's idempotent dedup (duplicate ids are ignored) so the test observes exactly
+    // what reaches the user's Channel.
+    const sent: { id: string; kind: string }[] = []
+    const seenIds = new Set<string>()
+    const outbox = { send: (m: { id: string; kind: string }) => { if (seenIds.has(m.id)) return; seenIds.add(m.id); sent.push(m) } }
+    const { host, tickets, triggers } = makeHost({ runner, outbox: outbox as never })
+    const t = ticket('c1')
+    t.inputs = [{ id: 'in1', kind: 'text', text: 'also add tests', at: '' } as unknown as TicketInput]
+    tickets.set('c1', t)
+    // The origin trigger carries a Channel: the dispatch confirmation + follow-up notice go there (009 §5.2/§7.1).
+    triggers.set('t_c1', { id: 't_c1', source: 'feishu', actor: { id: 'ou_owner' }, text: 'build it',
+      channel: { source: 'feishu', thread: 'oc_c1', address: {} } } as never)
+    const ex = new BotmuxExecutor(host)
+    await (ex as unknown as { launch: (t: string, a: string) => Promise<void> }).launch('c1', 'a_c1')   // progress #1 (dispatched)
+    await (ex as unknown as { deliverInputs: (t: string) => Promise<void> }).deliverInputs('c1')        // send → t2 queued
+    await vi.advanceTimersByTimeAsync(POLL)   // tick: t1 completed + queued → advance → progress #2 (Follow-up dispatched)
+    await vi.advanceTimersByTimeAsync(POLL)   // tick: t2 completed → ready
+    const notices = sent.filter(m => m.kind === 'notice')
+    expect(notices).toHaveLength(2)   // both progress reports reached the Channel — the 2nd was NOT deduped away
+    expect(new Set(notices.map(m => m.id)).size).toBe(2)   // distinct ids
+  })
 })
 
 describe('BotmuxExecutor.resume', () => {
