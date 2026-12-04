@@ -1,7 +1,7 @@
 {
   "project": "personal-agent",
-  "spec": "docs/009-personal-agent.md",
-  "plan": "docs/010-personal-agent-p1.md",
+  "spec": "docs/forge/specs/2026-12-03-personal-agent-design.md",
+  "plan": "docs/forge/plans/2026-12-03-personal-agent.md",
   "repos": {
     "dsh-superagent-prototype": { "path": ".", "branch": "personal-agent", "role": "project-anchor" },
     "deepseek-harness":         { "path": "../deepseek-harness", "pin": "841f76d3c51966375ebed9b25512ebce4ac02079", "role": "platform-runtime", "readonly": true },

@@ -39,8 +39,9 @@ export interface BotmuxExecutorHost {
   execution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>): Execution
 }
 
-/** The sources whose tickets the BotmuxExecutor may dispatch (mirrors `CompositeExecutor`'s routing set). */
-const BOTMUX_SOURCE_IDS = ['feishu', 'desktop'] as const
+/** The sources whose tickets the BotmuxExecutor may dispatch. The single source of truth: `CompositeExecutor` imports
+ *  this and derives its routing set, so adding a botmux-dispatched source is a one-place change (no route/auth drift). */
+export const BOTMUX_SOURCE_IDS = ['feishu', 'desktop'] as const
 
 /**
  * Derive the BotmuxExecutor's governance fields (009 §5.7/§8 P4) from `store.settings()`, replacing the P1 provisional

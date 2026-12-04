@@ -1,6 +1,7 @@
 /** CompositeExecutor: routes each ticket to DshExecutor (GitHub) or BotmuxExecutor (Feishu/desktop) by origin Source. */
 import type { AssessmentOutcome, Assignment, Executor, Ticket } from '../core/index.ts'
 import type { Store } from '../app/store.ts'
+import { BOTMUX_SOURCE_IDS } from './botmux.ts'
 
 /** The Executor surface plus the off-interface lifecycle the Runtime calls; both backends and the composite implement it. */
 export interface RoutedExecutor extends Executor {
@@ -12,8 +13,10 @@ export interface RoutedExecutor extends Executor {
   activeCount(): number
 }
 
-/** Sources dispatched to the external botmux runtime; everything else (github, and unknowns) stays on DshExecutor. */
-const BOTMUX_SOURCES = new Set(['feishu', 'desktop'])
+/** Sources dispatched to the external botmux runtime; everything else (github, and unknowns) stays on DshExecutor.
+ *  Derived from the single source of truth `BOTMUX_SOURCE_IDS` (botmux.ts) so routing and the botmux governance/admission
+ *  lists cannot drift apart when a source is added. */
+const BOTMUX_SOURCE_SET = new Set<string>(BOTMUX_SOURCE_IDS)
 
 /**
  * Holds a DshExecutor and a BotmuxExecutor and routes each ticket by its origin trigger's `source`. The Runtime treats
@@ -27,7 +30,7 @@ export class CompositeExecutor implements RoutedExecutor {
   private route(ticket: Ticket): RoutedExecutor {
     // Inline `sourceTrigger`'s lookup (dsh.ts:84) so this module does not load the full DshExecutor + Cordis runtime.
     const source = this.store.triggers.get(ticket.origin.triggerId)?.source
-    return source && BOTMUX_SOURCES.has(source) ? this.botmux : this.dsh
+    return source && BOTMUX_SOURCE_SET.has(source) ? this.botmux : this.dsh
   }
 
   start(ticket: Ticket, assignment: Assignment): void { this.route(ticket).start(ticket, assignment) }
