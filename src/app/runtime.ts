@@ -21,7 +21,7 @@ import type { Deployment, Machine } from '../deployment.ts'
 import { environmentOf, ticketEnvironment, type Variable } from './execution-environment.ts'
 import type { SetupProblem } from '../setup.ts'
 import { DshExecutor, sourceTrigger, ticketExecution, triggerMessage, workerSessionId } from '../executor/dsh.ts'
-import { BotmuxExecutor } from '../executor/botmux.ts'
+import { BotmuxExecutor, botmuxHostConfig } from '../executor/botmux.ts'
 import { CompositeExecutor, type RoutedExecutor } from '../executor/composite.ts'
 import type { BotmuxRunner } from '../executor/botmux-cli.ts'
 import { ticketCard } from './cards.ts'
@@ -138,24 +138,26 @@ export class Runtime extends Service implements SourceHost {
         const { exitCode } = await handle.done
         return { stdout: handle.collected.stdout?.readFrom(0).text ?? '', exitCode: exitCode ?? -1 }
       }
-      const actors = (env: string) => new Set((process.env[env] ?? '').split(',').map(s => s.trim()).filter(Boolean))
-      const maxConcurrent = (() => { const n = Number(process.env.BOTMUX_MAX_CONCURRENT ?? '3'); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 3 })()
+      // BotmuxExecutor governance (009 §5.7/§8 P4) is read from Settings via botmuxHostConfig, replacing the P1
+      // provisional env-var wiring (which was never persisted or hot-reloaded). store.settings() reads fresh, so a
+      // dispatch-settings change hot-reloads without a restart.
+      const botmuxCfg = botmuxHostConfig(store)
       const botmuxExecutor = this.botmuxExecutor = new BotmuxExecutor({
         get engine() { return runtime.engine }, store, machine, lifetime: this.lifetime, sessions, sourceLink: link,
         runner: botmuxRunner,
-        bot: process.env.BOTMUX_BOT ?? '',
-        workingDir: process.env.BOTMUX_WORKING_DIR ?? machine.stateDir,
-        allowedActors: actors('BOTMUX_ALLOWED_ACTORS'),
-        confirmedActors: actors('BOTMUX_CONFIRMED_ACTORS'),
-        maxConcurrent,
+        bot: botmuxCfg.bot,
+        workingDir: botmuxCfg.workingDir || machine.stateDir,
+        allowedActors: botmuxCfg.allowedActors,
+        confirmedActors: botmuxCfg.confirmedActors,
+        maxConcurrent: botmuxCfg.maxConcurrent,
         execution: (ticket, outcome) => ticketExecution(ticket, outcome, store.settings(), machine.stateDir),
         get outbox() { return runtime.outbox },
       })
-      // When botmux is unconfigured (BOTMUX_BOT empty), Feishu/desktop tickets fall back to DshExecutor: the
+      // When botmux is unconfigured (dispatch.botmux.bot empty), Feishu/desktop tickets fall back to DshExecutor: the
       // composite's botmux backend delegates start/deliver/stop/prepare to dshExecutor with no-op lifecycle, so
-      // install/resume/shutdown/dispose run once and existing behavior is preserved. §9 risk #9: BOTMUX_* env-var
-      // is P1 provisional; botmux dispatch is disabled until configured.
-      const bot: string = process.env.BOTMUX_BOT ?? ''
+      // install/resume/shutdown/dispose run once and existing behavior is preserved. botmux dispatch is disabled until
+      // configured (009 §9 risk #9).
+      const bot: string = botmuxCfg.bot
       const botmuxBackend: RoutedExecutor = bot !== '' ? botmuxExecutor : {
         start: (ticket, assignment) => dshExecutor.start(ticket, assignment),
         deliver: (ticket, assignment) => dshExecutor.deliver(ticket, assignment),

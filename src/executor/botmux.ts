@@ -7,6 +7,7 @@ import type { Machine } from '../deployment.ts'
 import type { Store } from '../app/store.ts'
 import type { Sessions } from '../app/sessions.ts'
 import { BotmuxCli, writePromptFile, type BotmuxRunner, type PollResult } from './botmux-cli.ts'
+import type { Settings } from '../policy.ts'
 
 const POLL_INTERVAL_MS = 5000
 const SLOT_WAIT_MS = 5000
@@ -36,6 +37,34 @@ export interface BotmuxExecutorHost {
   readonly outbox: { send(message: OutboundMessage): void }
   /** Builds a ticket's Execution metadata; the Runtime wires the shared `ticketExecution`. */
   execution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>): Execution
+}
+
+/** The sources whose tickets the BotmuxExecutor may dispatch (mirrors `CompositeExecutor`'s routing set). */
+const BOTMUX_SOURCE_IDS = ['feishu', 'desktop'] as const
+
+/**
+ * Derive the BotmuxExecutor's governance fields (009 §5.7/§8 P4) from `store.settings()`, replacing the P1 provisional
+ * env-var wiring. `bot`/`workingDir`/`maxConcurrent` come from `settings.dispatch.botmux` (defaults: ''/''/3 mirror the old
+ * `BOTMUX_*` fallbacks). `allowedActors` reuse the existing `policy.sources[feishu|desktop].allowed` admission list, and
+ * `confirmedActors` reuse Task 15's `confirmed` list — but only where that source's `confirmDispatch` is `enforce` (an actor
+ * is never confirmed when the gate is off). Reading `store.settings()` on every call hot-reloads without a restart.
+ */
+export function botmuxHostConfig(store: { settings(): Settings }): {
+  bot: string; workingDir: string; maxConcurrent: number; allowedActors: Set<string>; confirmedActors: Set<string>
+} {
+  const s = store.settings()
+  const part = (id: string) => s.policy.sources[id]
+  const allowedActors = new Set(BOTMUX_SOURCE_IDS.flatMap(k => (part(k)?.allowed ?? []).map(a => a.id)))
+  const confirmedActors = new Set(
+    BOTMUX_SOURCE_IDS.filter(k => part(k)?.confirmDispatch === 'enforce').flatMap(k => (part(k)?.confirmed ?? []).map(c => c.id)))
+  const d = s.dispatch?.botmux
+  return {
+    bot: d?.bot ?? '',
+    workingDir: d?.workingDir ?? '',
+    maxConcurrent: d?.maxConcurrent ?? 3,
+    allowedActors,
+    confirmedActors,
+  }
 }
 
 /** One dispatched botmux session. One assignment = one session = N turns: the first trigger is `current`, follow-ups queue

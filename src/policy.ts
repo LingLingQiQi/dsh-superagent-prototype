@@ -109,12 +109,24 @@ export const ExecutorConfigSchema = z.object({
   blockedCommands: z.array(CommandNameSchema).default([]),
 }).strict()
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
+/** BotmuxExecutor dispatch governance (009 §5.7/§8 P4): bot identity, working directory, and max concurrency.
+ *  Defaults mirror the P1 env-var fallbacks (`BOTMUX_BOT=''`, `BOTMUX_WORKING_DIR=''` → stateDir, `BOTMUX_MAX_CONCURRENT=3`). */
+export const BotmuxDispatchSchema = z.object({
+  bot: z.string().default(''),
+  workingDir: z.string().default(''),
+  maxConcurrent: z.number().int().min(1).default(3),
+}).strict()
+export type BotmuxDispatch = z.infer<typeof BotmuxDispatchSchema>
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
   sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourceInstanceSchema).default({}),
   policy: PolicyConfigSchema.default(() => PolicyConfigSchema.parse({})),
   eval: EvalConfigSchema.default(() => EvalConfigSchema.parse({})),
   executor: ExecutorConfigSchema.default(() => ExecutorConfigSchema.parse({})),
+  /** Dispatch governance for the BotmuxExecutor (009 §5.7/§8 P4), replacing the P1 provisional env-var wiring.
+   *  Optional (not default) so settings that do not configure dispatch parse WITHOUT emitting the block — this keeps
+   *  existing `policyVersion` unchanged for settings that do not use it, and preserves existing `toEqual` assertions. */
+  dispatch: z.object({ botmux: BotmuxDispatchSchema }).optional(),
 }).strict()
 export type Settings = z.infer<typeof SettingsSchema>
 export type SettingsBlock = 'policy' | 'eval' | 'executor' | `source:${string}`
