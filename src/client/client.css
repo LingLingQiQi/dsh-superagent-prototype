@@ -380,3 +380,34 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-admission-slot { display: inline-flex; flex: none; width: 16px; }
 .dt-info-warn { color: var(--dsw-alias-state-warn-primary); }
 .dt-field-segmented { max-width: 240px; }
+.dt-worker-section { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.dt-worker-title { margin: 0; padding: 4px 10px; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--dsw-alias-label-caption); text-transform: uppercase; letter-spacing: 0.04em; }
+.dt-worker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.dt-worker-item { margin: 0; padding: 0; }
+.dt-worker-open { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dt-worker-open:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dt-worker-open:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dt-worker-selected { background: var(--dsw-alias-interactive-bg-hover); }
+.dt-worker-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--dsw-alias-label-caption); }
+.dt-worker-on { background: var(--dsw-alias-brand-primary); }
+.dt-worker-done { background: var(--dsw-alias-label-tertiary); }
+.dt-worker-idle { background: var(--dsw-alias-label-caption); }
+.dt-worker-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.dt-worker-status { flex: 0 0 auto; font-size: 11px; color: var(--dsw-alias-label-caption); }
+.dt-worker-time { flex: 0 0 auto; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.dt-worker-empty { margin: 0; padding: 8px 10px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.dt-worker-rail { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 6px 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.dt-worker-rail-count { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.dt-worker-rail-label { font-size: 9px; color: var(--dsw-alias-label-caption); }
+/* Superagent sidebar region: 对话 → 执行器 → Superagent grouped in `sidebar.workspaces`. The large top margin
+ *  separates this region from the panel list (工作台/插件/更多) above, marking 对话 as a different class of entry. */
+.dt-superagent-sidebar { display: flex; flex-direction: column; gap: 2px; margin-top: 24px; }
+/* 对话 and Superagent rows: self-contained buttons styled to match a worker row (icon + label, 32px row), sitting
+ *  directly above and below the executor list. */
+.dt-side-row { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; text-align: left; cursor: pointer; }
+.dt-side-row:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dt-side-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dt-side-row-active { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dt-side-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+/* Hide the sidebar's New Session button: it is an unconditionally-rendered <button> with the sidebar package's hashed class (no slot/data-slot to shadow). Re-check the hash if the sidebar package is upgraded. */
+.hHd-Xa_newSession { display: none; }

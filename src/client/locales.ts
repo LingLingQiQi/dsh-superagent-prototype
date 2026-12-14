@@ -122,6 +122,13 @@ const TEXT = {
   kanbanEmpty: ['没有进行中的工单。', 'No open Tickets.'],
   kanbanDispatch: ['分发', 'Dispatch'],
   kanbanOpenSession: ['打开 worker 会话', 'Open worker Session'],
+  'sidebar.chat': ['对话', 'Chat'],
+  'sidebar.workers': ['执行器', 'Workers'],
+  'worker.running': ['运行中', 'Running'],
+  'worker.done': ['已完成', 'Done'],
+  'worker.idle': ['空闲', 'Idle'],
+  'worker.empty': ['superagent 派工后，worker 会出现在这里', 'Workers dispatched by Superagent appear here'],
+  'worker.expand': ['展开执行器', 'Expand Workers'],
   // Overview
   sourceError: ['{source} 来源异常', '{source} Source failing'],
   needsYouNone: ['没有待处理的工单。', 'No pending Tickets.'],

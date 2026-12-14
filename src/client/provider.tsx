@@ -6,6 +6,18 @@ import type { Route } from './route.ts'
 import STYLES from './client.css?raw'
 import { errorText, setupText, valueLabel, type T } from './text.ts'
 
+/** Inject the panel styles once into <head> at module load. The Workers browser (`sidebar.workspaces`) and the
+ *  Superagent footer entry (`sidebar.footer.action`) live in the persistent sidebar, but PanelProvider is only mounted
+ *  while the Superagent main panel is open. Injecting globally keeps the sidebar styled — and the New Session button
+ *  hidden — whether or not that panel is mounted, instead of losing every `.dt-*` rule the moment a worker Session
+ *  becomes the main view. */
+if (typeof document !== 'undefined' && document.querySelector('style[data-dt-superagent]') === null) {
+  const styleTag = document.createElement('style')
+  styleTag.dataset.dtSuperagent = ''
+  styleTag.textContent = STYLES
+  document.head.append(styleTag)
+}
+
 export interface PanelContext {
   t: T
   call: Call
@@ -55,7 +67,7 @@ export function useAction<A extends unknown[]>(action: (...args: A) => Promise<u
   return { run, busy }
 }
 
-const messages = (t: T): ApiMessages => ({
+export const messages = (t: T): ApiMessages => ({
   offline: t('offline'), notRunning: t('hostNotRunning'), serverError: status => t('serverError', { status }),
     requestFailed: status => t('requestFailed', { status }),
   setup: problem => problem.values.output ? `${setupText(t, problem)}\n${problem.values.output}` : setupText(t, problem),
@@ -101,7 +113,6 @@ export function PanelProvider({ t, interval = 5000, openSession = noSession, nav
   const data = useMemo(() => ({ state, error, reload, setup: state?.setup, running: state?.load.running ?? 0, restarts }), [state, error,
     reload, restarts])
   return <Panel.Provider value={context}><PanelState.Provider value={data}>
-    <style>{STYLES}</style>
     {children}
     {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(undefined)} />}
   </PanelState.Provider></Panel.Provider>

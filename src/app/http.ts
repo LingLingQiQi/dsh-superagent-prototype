@@ -1,6 +1,7 @@
 /** Loopback-only management HTTP routes with same-origin enforcement for the web panel. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import { userInfo } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { z } from 'zod'
 import { THREAD_FILTERS, TICKET_FILTERS, type Api, type ApiResponse, type RouteParams } from './api.ts'
@@ -21,7 +22,7 @@ import type { Store } from './store.ts'
 import type { TextCache } from './cache.ts'
 import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
-import { desktopTrigger } from '../sources/desktop.ts'
+import { desktopTrigger, panelMessagesFor } from '../sources/desktop.ts'
 import { officeTrigger } from '../sources/office.ts'
 import { policyHistory } from './settings-history.ts'
 import { overview } from './views/overview.ts'
@@ -164,9 +165,12 @@ function routes(runtime: HttpHost): Routes {
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'POST desktop/ingest': async ({ body }) => {
       const input = z.object({ text: z.string(), actor: z.string(), thread: z.string(), cwd: z.string().optional() }).parse(await body())
-      runtime.receive(desktopTrigger(input))
+      // The desktop Source is the local panel; the composer sends an empty actor and the server attributes the
+      // Trigger to the local OS user, who is the configured allowed sender for the desktop Source.
+      runtime.receive(desktopTrigger({ ...input, actor: input.actor || userInfo().username }))
       return { ok: true }
     },
+    'GET desktop/panel/:thread': ({ params }) => ({ messages: panelMessagesFor(`desktop:${params.thread}`) }),
     'POST office/ingest': async ({ body }) => {
       const input = z.object({ text: z.string(), actor: z.string(), thread: z.string() }).parse(await body())
       runtime.receive(officeTrigger(input))

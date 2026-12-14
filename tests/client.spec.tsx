@@ -10,7 +10,7 @@ import { SettingsSchema } from '../src/policy.ts'
 declare global { var IS_REACT_ACT_ENVIRONMENT: boolean }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-type Entry = { options: { name: string; id?: string; key?: string; order?: number; locale?: string; label?: () => string }; component: ComponentType<Record<string, unknown>> }
+type Entry = { options: { name: string; id?: string; key?: string; order?: number; priority?: number; locale?: string; label?: () => string; select?: (owner: unknown) => unknown; inject?: () => unknown }; component: ComponentType<Record<string, unknown>> }
 const t = ((key: keyof typeof zh) => zh[key] ?? key) as never
 function fixture(listed: string[]) {
   const entries: Entry[] = []
@@ -19,14 +19,16 @@ function fixture(listed: string[]) {
     slots: { inject: (_name: string, register: () => void) => register(), register: (options: Entry['options'], component: Entry['component']) => { entries.push({ options, component }); return () => {} } },
     locale: { register: (ns: string, value: unknown) => { dictionaries[ns] = value; return () => {} }, bind: () => t },
     effect: (effect: () => unknown) => { effect() },
-    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: Object.fromEntries(listed.map(id => [id, {}])) }) }, refresh: vi.fn(async () => {}) },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', ids: listed, byId: Object.fromEntries(listed.map(id => [id, {}])) }) }, refresh: vi.fn(async () => {}) },
     uiWorkspace: { openSession: vi.fn() },
+    layout: { selectPanel: vi.fn() },
     // Omit config form service so Deployment renders read-only.
     get: () => undefined,
   }
   apply(ctx as never)
   const entry = (name: string) => entries.find(item => item.options.name === name)!
-  return { ctx, entries, dictionaries, main: entry('main'), nav: entry('sidebar.panellist') }
+  const mainEntries = entries.filter(item => item.options.name === 'main')
+  return { ctx, entries, dictionaries, main: mainEntries[0]!, workspaces: entry('sidebar.workspaces') }
 }
 async function render(entry: Entry, props: Record<string, unknown>) {
   const container = document.createElement('div'); document.body.append(container)
@@ -49,14 +51,13 @@ const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
 }))
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('registers a localized main panel, sidebar entry and Plugin Manager row page, and no settings section', () => {
-  const { entries, dictionaries, main, nav } = fixture([])
-  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'plugins.row.config'])
-  expect(entries[2]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+it('registers a localized main panel, sidebar region, Plugin Manager row page, and no settings section', () => {
+  const { entries, dictionaries, main, workspaces } = fixture([])
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'plugins.row.config', 'sidebar.workspaces'])
+  expect(entries[1]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-superagent', locale: 'dshSuperagent' })
-  expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 10, locale: 'dshSuperagent' })
-  expect(nav.options.label?.()).toBe('Superagent')
+  expect(workspaces.options).toMatchObject({ name: 'sidebar.workspaces', priority: -1000, locale: 'dshSuperagent' })
 })
 
 it('opens a listed Session through the workspace from the main panel', async () => {
@@ -75,6 +76,26 @@ it('reports a Session missing from the catalog in the interface language', async
   await openMaster(view.container)
   expect(ctx.uiWorkspace.openSession).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain(zh.sessionNotListed)
+  view.dispose()
+})
+
+it('sidebar 对话 opens the orchestrator master Session and the native conversation view; Superagent opens the admin panel', async () => {
+  const { workspaces } = fixture(['orchestrator-master'])
+  const openSession = vi.fn(async () => {})
+  const call = vi.fn(async () => ({ items: [], next_offset: null }))
+  const openAdmin = vi.fn()
+  const selectConversation = vi.fn()
+  const useSessions = (sel: (s: { ids: string[]; byId: Record<string, unknown>; phase: string }) => unknown) =>
+    sel({ ids: ['orchestrator-master'], byId: { 'orchestrator-master': {} }, phase: 'ready' })
+  const usePanelInfo = (sel: (info: { activePanelId: string | null }) => unknown) => sel({ activePanelId: null })
+  const view = await render(workspaces, { wide: true, expandSidebar: () => {}, useSessions: useSessions as never, usePanelInfo: usePanelInfo as never, openSession, call, openAdmin, selectConversation, t })
+  const buttons = [...view.container.querySelectorAll('button')] as HTMLButtonElement[]
+  await act(async () => { buttons.find(button => button.textContent === zh['sidebar.chat'])!.click() })
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  expect(openSession).toHaveBeenCalledExactlyOnceWith('orchestrator-master')
+  expect(selectConversation).toHaveBeenCalledOnce()
+  await act(async () => { [...view.container.querySelectorAll('button')].find(button => button.textContent === zh['panel'])!.click() })
+  expect(openAdmin).toHaveBeenCalledOnce()
   view.dispose()
 })
 
