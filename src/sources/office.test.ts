@@ -34,7 +34,7 @@ describe('office Source', () => {
 })
 
 describe('officeTrigger', () => {
-  it('constructs a Trigger addressed to the office source with a deterministic id and channel', () => {
+  it('constructs a Trigger addressed to the office source with a unique per-submission id and channel', () => {
     const t = officeTrigger({ text: 'summarize the runbook', actor: 'me', thread: 'oncall1' })
     expect(t.source).toBe('office')
     expect(t.threads).toEqual([{ source: 'office', id: 'office:oncall1' }])
@@ -44,8 +44,8 @@ describe('officeTrigger', () => {
     expect(t.channel).toEqual({ source: 'office', thread: 'office:oncall1', address: { thread: 'oncall1' } })
     expect(t.text).toBe('summarize the runbook')
     expect(t.meta).toMatchObject({ thread: 'oncall1' })
-    // Deterministic: same input → same id (idempotent retries deduplicate at the Engine)
-    expect(officeTrigger({ text: 'summarize the runbook', actor: 'me', thread: 'oncall1' }).id).toBe(t.id)
+    // Each submission is a distinct event: repeated identical text gets a fresh id so the Engine does not dedup it
+    expect(officeTrigger({ text: 'summarize the runbook', actor: 'me', thread: 'oncall1' }).id).not.toBe(t.id)
     // Different text → different id
     expect(officeTrigger({ text: 'draft the doc', actor: 'me', thread: 'oncall1' }).id).not.toBe(t.id)
   })

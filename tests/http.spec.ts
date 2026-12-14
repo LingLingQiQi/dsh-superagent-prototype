@@ -6,6 +6,7 @@ import { SettingsConflict } from '../src/app/settings.ts'
 import type { HttpHost } from '../src/app/http.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { SetupError } from '../src/setup.ts'
+import { desktopKind } from '../src/sources/desktop.ts'
 
 type Handler = (req: unknown, res: unknown) => Promise<void>
 type Headers = Record<string, string | undefined>
@@ -95,4 +96,14 @@ it('answers a prompt save that lost a race with 409, and a settings body over 12
   expect(await call('PUT', 'settings/executor', { value, revision: 0 })).toEqual({ status: 400,
     body: { error: `Request exceeds ${128 * 1024} bytes` } })
   expect(saves).toEqual([])
+})
+
+it('returns the panel messages buffered for a desktop thread', async () => {
+  const call = serve({})
+  // Write a reply the way desktopSend does: keyed by the `desktop:<thread>` channel thread.
+  await desktopKind.channel!.send({ commands: undefined as never },
+    { channel: { thread: 'desktop:gate-http' }, text: 'dispatched to botmux' } as never)
+  expect(await call('GET', 'desktop/panel/gate-http')).toEqual({ status: 200, body: { messages: ['dispatched to botmux'] } })
+  // A thread with no buffered replies answers an empty list rather than 404.
+  expect(await call('GET', 'desktop/panel/none')).toEqual({ status: 200, body: { messages: [] } })
 })

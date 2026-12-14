@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Engine, MemoryRepositories, UserError, followupOwners, key, runningAssignment, ticketOutcome, ticketStage,
   waitsForPerson } from '../src/core/index.ts'
 import type { Assessor, Assignment, Candidate, EngineOptions, Executor, OutboundMessage, Outcome, Policy, Ticket, Trigger } from '../src/core/index.ts'
+import { desktopTrigger } from '../src/sources/desktop.ts'
 
 const member = { source: 'chat', id: 'alice' }
 const guest = { source: 'chat', id: 'guest' }
@@ -80,6 +81,16 @@ describe('intake', () => {
     expect(h.engine.receive(trigger('2', { meta: { blocked: true } }))).toBe('filtered')
     expect(h.repo.triggers.disposition('2')?.filtered).toEqual({ code: 'chat not allowed' })
     expect(h.repo.threads.get('chat:t1')?.pending).toEqual(['1'])
+  })
+  it('does not dedup desktop triggers that repeat the same text (each submission is a distinct event)', () => {
+    const h = harness()
+    // A panel POST has no external event id; the trigger id carries a per-submission nonce so that re-sending the same
+    // text is not silently dropped as a duplicate of an earlier message on the same thread.
+    const first = desktopTrigger({ text: 'hi', actor: 'alice', thread: 'master' })
+    const second = desktopTrigger({ text: 'hi', actor: 'alice', thread: 'master' })
+    expect(first.id).not.toBe(second.id)
+    expect(h.engine.receive(first)).toBe('stored')
+    expect(h.engine.receive(second)).toBe('stored')
   })
   it('records correlation for a trigger on several threads and evaluates only on the primary one', () => {
     const h = harness()

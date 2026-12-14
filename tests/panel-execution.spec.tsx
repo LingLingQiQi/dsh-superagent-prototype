@@ -41,6 +41,7 @@ it('lists Tickets under Execution by who they wait on, with the Executor state a
 })
 
 it('stops an open Ticket from its page after confirmation', async () => {
+  at({ page: 'overview' })
   await mount()
   await click('修复回归')
   await click(zh.stop)
@@ -51,6 +52,7 @@ it('stops an open Ticket from its page after confirmation', async () => {
 })
 
 it('shows a Ticket with its stage, its Mandate details with the Trigger and Decision behind it, its Threads, and the rest behind disclosures', async () => {
+  at({ page: 'overview' })
   await mount()
   await click(all('.dt-open').find(button => button.textContent === '修复回归')!)
   expect(document.querySelector('.dt-page-title h2')?.textContent).toBe('修复回归')
@@ -89,6 +91,7 @@ it('links a question to its Channel, folds consecutive automated messages among 
   const t1 = server.ticketDetails.t1!
   server.ticketDetails.t1 = { ...t1, stage: 'person', action: 'answer', attention: { id: 'q1', question: '需要确认按钮颜色' }, inputs: [ci('i3',
     '2026-09-22T00:06:00Z', 1), ci('i2', '2026-09-22T00:05:00Z', 0)] }
+  at({ page: 'overview' })
   await mount()
   await click(all('.dt-open').find(button => button.textContent === '修复回归')!)
   expect(all('.dt-banner a').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['去飞书回答',

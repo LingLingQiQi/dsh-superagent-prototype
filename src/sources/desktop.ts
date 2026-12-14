@@ -1,4 +1,5 @@
 /** Desktop source kind: ingests from / renders to the dsh Web UI superagent panel (009 §5.3). */
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { key, type OutboundMessage, type Trigger } from '../core/index.ts'
@@ -39,12 +40,14 @@ export const desktopKind: SourceKind<DesktopConfig> = {
   channel: { send: desktopSend, link: desktopLink },
 }
 
-/** Constructs a desktop-source Trigger from a panel POST; deterministic id so retried requests deduplicate at the Engine. */
+/** Constructs a desktop-source Trigger from a panel POST. Each submission is a distinct event, so the id carries a per-submission
+ * nonce: a content-derived id would collide across repeated messages (the Engine dedups triggers by id at intake), silently
+ * dropping any message whose text the user has sent before on the same thread. */
 export function desktopTrigger(input: { text: string; actor: string; thread: string; cwd?: string }): Trigger {
   const { text, actor, thread, cwd } = input
   const threadId = `desktop:${thread}`
   return {
-    id: key('desktop', thread, actor, text),
+    id: key('desktop', thread, actor, text, randomUUID()),
     source: 'desktop',
     threads: [{ source: 'desktop', id: threadId }],
     actor: { source: 'desktop', id: actor },

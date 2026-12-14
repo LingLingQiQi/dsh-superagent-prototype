@@ -3,3 +3,8 @@ lib/
 .artifacts/
 .env
 coverage/
+
+# tool-generated artifacts (do not commit)
+.claude/
+docs/forge/
+docs/superpowers/

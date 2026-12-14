@@ -1,4 +1,5 @@
 /** Office source kind: ingests office requests (docs/research/oncall) from the panel; reuses DshExecutor in a scratch directory (P3 §9 #3). */
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { key, type OutboundMessage, type Trigger } from '../core/index.ts'
@@ -61,12 +62,14 @@ export const officeKind: SourceKind<OfficeConfig> = {
   },
 }
 
-/** Constructs an office-source Trigger from a panel POST; deterministic id so retried requests deduplicate at the Engine. */
+/** Constructs an office-source Trigger from a panel POST. Each submission is a distinct event, so the id carries a per-submission
+ * nonce: a content-derived id would collide across repeated requests (the Engine dedups triggers by id at intake), silently
+ * dropping any request whose text someone has sent before on the same thread. */
 export function officeTrigger(input: { text: string; actor: string; thread: string }): Trigger {
   const { text, actor, thread } = input
   const threadId = `office:${thread}`
   return {
-    id: key('office', thread, actor, text),
+    id: key('office', thread, actor, text, randomUUID()),
     source: 'office',
     threads: [{ source: 'office', id: threadId }],
     actor: { source: 'office', id: actor },

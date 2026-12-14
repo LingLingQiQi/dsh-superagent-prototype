@@ -94,7 +94,7 @@ describe('desktop Source channel writeback (009 §5.3)', () => {
 })
 
 describe('desktopTrigger', () => {
-  it('constructs a Trigger addressed to the desktop source with a deterministic id and channel', () => {
+  it('constructs a Trigger addressed to the desktop source with a unique per-submission id and channel', () => {
     const t = desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' })
     expect(t.source).toBe('desktop')
     expect(t.threads).toEqual([{ source: 'desktop', id: 'desktop:t1' }])
@@ -104,8 +104,8 @@ describe('desktopTrigger', () => {
     expect(t.channel).toEqual({ source: 'desktop', thread: 'desktop:t1', address: { thread: 't1' } })
     expect(t.text).toBe('hello')
     expect(t.meta).toMatchObject({ thread: 't1' })
-    // Deterministic: same input → same id (idempotent retries deduplicate at the Engine)
-    expect(desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' }).id).toBe(t.id)
+    // Each submission is a distinct event: repeated identical text gets a fresh id so the Engine does not dedup it
+    expect(desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' }).id).not.toBe(t.id)
     // Different text → different id
     expect(desktopTrigger({ text: 'world', actor: 'me', thread: 't1' }).id).not.toBe(t.id)
   })

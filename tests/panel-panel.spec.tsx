@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
-import { usePanel, mount, remount, settle, all, click, type, text, field } from './fixtures/panel.tsx'
+import { usePanel, mount, remount, settle, all, click, type, text, field, at } from './fixtures/panel.tsx'
 import { server, found } from './fixtures/panel-server.ts'
 
 usePanel()
@@ -37,6 +37,7 @@ it('explains what can be searched when nothing matches', async () => {
 })
 
 it('returns to the exact page after a remount of the main panel', async () => {
+  at({ page: 'overview' })
   await mount()
   await click('修复回归')
   await remount()

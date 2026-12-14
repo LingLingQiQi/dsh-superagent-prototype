@@ -2,11 +2,12 @@
 // The overview.
 import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
-import { usePanel, mount, remount, all, find, tab, click, text } from './fixtures/panel.tsx'
+import { usePanel, mount, remount, all, find, tab, click, text, at } from './fixtures/panel.tsx'
 import { server, droppedReply, threadSummary } from './fixtures/panel-server.ts'
 
 usePanel()
 it('leads the overview with the pending Tickets, then problems, the last day and the Executor, each linking to its stage', async () => {
+  at({ page: 'overview' })
   await mount()
   expect(tab(zh['tab.overview']).getAttribute('aria-selected')).toBe('true')
   expect(all('[role="tab"]').map(tab => tab.textContent)).toEqual(['概览', '来源', '触发', '评估', '执行', '看板', '设置'])
@@ -27,6 +28,7 @@ it('leads the overview with the pending Tickets, then problems, the last day and
 })
 
 it('re-evaluates or dismisses an unjudged Eval from the problem list', async () => {
+  at({ page: 'overview' })
   await mount()
   await click(zh.requeue)
   expect(server.requests.some(request => request.path === 'triggers/e3/requeue' && request.method === 'POST')).toBe(true)
@@ -36,6 +38,7 @@ it('re-evaluates or dismisses an unjudged Eval from the problem list', async () 
 })
 
 it('opens the Thread of an unjudged Eval at its Trigger from the problem list', async () => {
+  at({ page: 'overview' })
   await mount()
   await click('评估未完成：这个文案好奇怪')
   expect(server.requests.some(request => request.path.startsWith('threads/feishu:oc_1:om_root'))).toBe(true)
@@ -43,6 +46,7 @@ it('opens the Thread of an unjudged Eval at its Trigger from the problem list', 
 })
 
 it('follows the last day\'s counts to the status of each stage', async () => {
+  at({ page: 'overview' })
   await mount()
   // Arrived Triggers include filtered ones, which have no Thread, so no list has that count to link to.
   expect(all('.dt-stat button').map(button => button.textContent)).toEqual(['2', '1'])
@@ -55,6 +59,7 @@ it('follows the last day\'s counts to the status of each stage', async () => {
 
 it('offers each Ticket that needs a person its actions on the overview: answer in its Channel, retry or open a failed worker, and stop',
   async () => {
+  at({ page: 'overview' })
   await mount()
   expect(all('.dt-ticket-actions a').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['去飞书回答',
     'https://applink.feishu.cn/client/chat/open?openChatId=oc_1']])
@@ -72,6 +77,7 @@ it('offers each Ticket that needs a person its actions on the overview: answer i
 
 it('shows paused processing as a system problem with its resume action, and says so on the Policy records', async () => {
   server.settings = { ...server.settings, paused: true }
+  at({ page: 'overview' })
   await mount()
   expect(text()).toContain(zh.problemPaused)
   await click(zh['tab.eval'])
@@ -87,6 +93,7 @@ it('shows paused processing as a system problem with its resume action, and says
 it('offers the step that fixes a settings problem as a button on the overview', async () => {
   server.settings = { ...server.settings, policy: { ...server.settings.policy, sources: { feishu: { allowed: [], admission: {} },
     github: { allowed: [], admission: {} } } } }
+  at({ page: 'overview' })
   await mount()
   expect(text()).toContain(zh.problemNoAllowed)
   await click(zh.actionAddAllowed)
@@ -95,6 +102,7 @@ it('offers the step that fixes a settings problem as a button on the overview', 
 })
 
 it('counts the messages not sent in the last day, linking to the Source status, and shows nothing when there are none', async () => {
+  at({ page: 'overview' })
   await mount()
   expect(all('.dt-stat-label').map(label => label.textContent)).not.toContain(zh.flowDroppedLabel)
   server.dropped = [droppedReply('m2', 1, 'feishu', 'channelGone'), droppedReply('m1', 2, 'github', 'channelIgnored'), droppedReply('m0',
@@ -108,12 +116,14 @@ it('counts the messages not sent in the last day, linking to the Source status, 
 
 it('names a failing part of dsh-superagent itself by its label', async () => {
   server.health = { launch: { state: 'error', detail: 'spawn failed' }, relay: { state: 'ready', detail: 'Nothing waiting' } }
+  at({ page: 'overview' })
   await mount()
   expect(all('.dt-cards .dt-att-what').map(item => item.textContent)).toContain(zh.problemRuntime.replace('{name}', zh['health.launch']))
   expect(text()).toContain('spawn failed')
 })
 
 it('words a refused retry in the interface language by its code', async () => {
+  at({ page: 'overview' })
   await mount()
   // Simulate another user retrying the ticket after the overview loaded.
   server.person = server.person.map(ticket => ticket.id === 't4' ? { ...ticket, actions: { ...ticket.actions, retry: false } } : ticket)
@@ -124,6 +134,7 @@ it('words a refused retry in the interface language by its code', async () => {
 })
 
 it('shows the overview in English', async () => {
+  at({ page: 'overview' })
   await mount(en)
   expect(all('.dt-section-title').map(title => title.textContent)).toEqual([`${en.pendingTickets}2`, `${en.problems}2`,
     `${en.lastDay}${en.details}`, `${en['term.executor']}${en.details}`])
@@ -134,6 +145,7 @@ it('shows the overview in English', async () => {
 
 it('lists the unavailable Evals one by one, without the health entry that counts them as a failure of dsh-superagent', async () => {
   server.health.evals = { state: 'error', detail: '1 Eval(s) unavailable in the last hour without a later judgement' }
+  at({ page: 'overview' })
   await mount()
   expect(all('.dt-cards .dt-att-what').map(item => item.textContent)).toEqual(['飞书 来源异常', '评估未完成：这个文案好奇怪'])
   expect(text()).not.toContain(zh['health.evals'])
@@ -146,6 +158,7 @@ it('says when no Source is on, an Eval is past its deadline or a message keeps f
   server.failing = [{ id: 'm1', channel: { source: 'github', thread: 'github:42', address: { number: '42' } },
     text: '已修复', attempts: 4,
     error: 'HTTP 502 from GitHub' }]
+  at({ page: 'overview' })
   await mount()
   const titles = () => all('.dt-cards .dt-att-what').map(item => item.textContent)
   // The Feishu Source is off, so its error is no problem any more.

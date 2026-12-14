@@ -5,7 +5,7 @@ import { Sessions } from '../src/app/sessions.ts'
 
 interface MockContentPart { type: string; text?: string; attachment?: unknown }
 interface MockEvent {
-  agent: { id: string; session: { append: ReturnType<typeof vi.fn> } }
+  agent: { id: string; session: { append: ReturnType<typeof vi.fn> }; inject: ReturnType<typeof vi.fn> }
   message: { content: MockContentPart[] }
   request: unknown
   source: unknown
@@ -39,7 +39,7 @@ function harness(masterId: string) {
 }
 
 function makeEvent(agentId: string, content: MockContentPart[]): MockEvent {
-  return { agent: { id: agentId, session: { append: vi.fn() } }, message: { content }, request: {}, source: {} }
+  return { agent: { id: agentId, session: { append: vi.fn() }, inject: vi.fn() }, message: { content }, request: {}, source: {} }
 }
 
 function prePromptHandler(handlers: Map<string, (...args: never[]) => unknown>) {
@@ -48,15 +48,19 @@ function prePromptHandler(handlers: Map<string, (...args: never[]) => unknown>) 
     | undefined
 }
 
-it('relays a master composer message: echoes, dispatches joined text, and short-circuits', async () => {
+it('relays a master composer message: echoes via inject, dispatches joined text, and short-circuits', async () => {
   const { handlers, dispatch } = harness('master-1')
   const handler = prePromptHandler(handlers)
   expect(handler).toBeDefined()
   const event = makeEvent('master-1', [{ type: 'text', text: 'hello' }, { type: 'text', text: 'world' }])
   const next = vi.fn(async () => ({ accepted: true }))
   const result = await handler!(event, next)
-  expect(event.agent.session.append).toHaveBeenCalledOnce()
-  expect(event.agent.session.append).toHaveBeenCalledWith('user/message', event.message, { surfaceOp: 'append' })
+  // The echo goes through `agent.inject` (inbox, no wake) so the relay turn surfaces it after writing the protected
+  // head — a direct `session.append(surfaceOp:'append')` would make it the first surface entry on a fresh session and
+  // break the head. Guard against that regression.
+  expect(event.agent.inject).toHaveBeenCalledOnce()
+  expect(event.agent.inject).toHaveBeenCalledWith(event.message)
+  expect(event.agent.session.append).not.toHaveBeenCalled()
   expect(dispatch).toHaveBeenCalledOnce()
   expect(dispatch).toHaveBeenCalledWith('hello\nworld')
   expect(next).not.toHaveBeenCalled()
@@ -70,6 +74,7 @@ it('passes through for a non-master agent without echoing or dispatching', async
   const event = makeEvent('worker-1', [{ type: 'text', text: 'hello' }])
   const next = vi.fn(async () => ({ accepted: true }))
   const result = await handler!(event, next)
+  expect(event.agent.inject).not.toHaveBeenCalled()
   expect(event.agent.session.append).not.toHaveBeenCalled()
   expect(dispatch).not.toHaveBeenCalled()
   expect(next).toHaveBeenCalledOnce()
@@ -83,6 +88,7 @@ it('short-circuits a master message with no text content', async () => {
   const event = makeEvent('master-1', [{ type: 'image', attachment: 'x' }])
   const next = vi.fn(async () => ({ accepted: true }))
   const result = await handler!(event, next)
+  expect(event.agent.inject).not.toHaveBeenCalled()
   expect(event.agent.session.append).not.toHaveBeenCalled()
   expect(dispatch).not.toHaveBeenCalled()
   expect(next).not.toHaveBeenCalled()
@@ -94,7 +100,7 @@ it('falls back to next and warns when echo throws', async () => {
   const handler = prePromptHandler(handlers)
   expect(handler).toBeDefined()
   const event = makeEvent('master-1', [{ type: 'text', text: 'hello' }])
-  event.agent.session.append.mockImplementation(() => { throw new Error('append failed') })
+  event.agent.inject.mockImplementation(() => { throw new Error('inject failed') })
   const next = vi.fn(async () => ({ accepted: true }))
   const result = await handler!(event, next)
   expect(dispatch).not.toHaveBeenCalled()

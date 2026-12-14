@@ -135,8 +135,19 @@ export class Sessions {
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle' && !this.host.closing()) { this.retryHealth.clear(agent.id); this.updateModelHealth() }
     })
-    // Relay a master Session's native composer submission: echo it as a standard user message and dispatch it as a
-    // desktop trigger, short-circuiting the native followup. Non-master agents and failures fall through to next().
+    // Relay a master Session's native composer submission: echo it into the inbox (surfaced by the next turn, after the
+    // session's protected head) and dispatch it as a desktop trigger, short-circuiting the native followup. Non-master
+    // agents and failures fall through to next().
+    //
+    // The echo uses `agent.inject` (next-step inbox, no wake) rather than a direct `session.append('user/message', …,
+    // { surfaceOp: 'append' })`. A direct surface write on a fresh session — one with no prior turn — becomes the first
+    // surface entry, but the first entry must be a `system/message`: that is the protected head, and only a turn can write
+    // it (a `system/message` requires turn + step). A `user/message` written there leaves the head unset, so the router
+    // turn's later `system/message` throws `SessionFormatError: system/message requires a protected first surface head`,
+    // which crashes Host resume on the next boot. `inject` instead queues the message in the inbox; the relay's `steer`
+    // turn drains it at its first step, writing the head first, so the router's model-visible history is [user text,
+    // candidate card] — the spec intent — without ever breaking the head. `inject` does not wake the master model; only
+    // the relay's `steer` (the candidate card) does.
     ctx.on('session/pre-prompt', async (event, next) => {
       if (event.agent.id !== this.host.masterId) return next()
       try {
@@ -144,7 +155,7 @@ export class Sessions {
           .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
           .map(part => part.text).join('\n')
         if (text) {
-          event.agent.session.append('user/message', event.message, { surfaceOp: 'append' })
+          event.agent.inject(event.message)
           this.host.dispatch(text)
         }
         return { accepted: true }

@@ -44,3 +44,12 @@ it('has words for every reason code the core records', () => {
 it('words the reasons agents read in the glossary\'s words: a sender on the list, a Thread', () => {
   expect(Object.values(REASONS).filter(text => /\b(member|members|topic)\b/i.test(text))).toEqual([])
 })
+
+it('names the sidebar worker browser and its states in both languages', () => {
+  const keys: DshSuperagentKey[] = ['sidebar.chat', 'sidebar.workers', 'worker.running', 'worker.done', 'worker.idle', 'worker.empty', 'worker.expand']
+  expect(keys.filter(key => !zh[key] || !en[key])).toEqual([])
+  expect(zh['sidebar.chat']).toBe('对话')
+  expect(en['sidebar.chat']).toBe('Chat')
+  expect(zh['sidebar.workers']).toBe('执行器')
+  expect(en['sidebar.workers']).toBe('Workers')
+})
