@@ -36,6 +36,8 @@ export interface SessionsHost {
   environment(ticket: Ticket): Variable[]
   /** Tools to register on the main Session (`ticket === undefined`) or on `ticket`'s worker Session. */
   tools(agent: Agent, ticket?: Ticket): Tool[]
+  /** Receive a direct user message from the master Session's native composer as a desktop trigger for dispatch. */
+  dispatch(text: string): void
 }
 
 /**
@@ -132,6 +134,24 @@ export class Sessions {
     })
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle' && !this.host.closing()) { this.retryHealth.clear(agent.id); this.updateModelHealth() }
+    })
+    // Relay a master Session's native composer submission: echo it as a standard user message and dispatch it as a
+    // desktop trigger, short-circuiting the native followup. Non-master agents and failures fall through to next().
+    ctx.on('session/pre-prompt', async (event, next) => {
+      if (event.agent.id !== this.host.masterId) return next()
+      try {
+        const text = event.message.content
+          .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+          .map(part => part.text).join('\n')
+        if (text) {
+          event.agent.session.append('user/message', event.message, { surfaceOp: 'append' })
+          this.host.dispatch(text)
+        }
+        return { accepted: true }
+      } catch (error) {
+        this.ctx.logger.warn('dsh-superagent master prompt relay failed; falling back to native followup: %s', String(error))
+        return next()
+      }
     })
   }
   /** Resolves or creates session `id` in workspace `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets `danger-full-access` permissions, and renames it to `title`. */
@@ -260,7 +280,7 @@ export class Sessions {
     const register = this.registerTool(agent, binding)
     for (const tool of host.tools(agent, ticket)) register(tool.name, tool.description, tool.schema, tool.execute)
     if (master) {
-      binding.disposers.push(agent.ctx.tools.restrict({ allow: ['skill', 'bash', 'read', 'read_image', 'job_output', 'job_list', 'job_kill'] }),
+      binding.disposers.push(agent.ctx.tools.restrict({ allow: ['skill', 'read', 'read_image', 'job_output', 'job_list', 'job_kill'] }),
         agent.ctx.tools.guard(execution => noWait(execution, () => this.routed(agent))))
     } else {
       // An Executor Session keeps the profile's work tools it has, which DSH requires to be known; its own tools are not masked.
