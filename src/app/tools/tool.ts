@@ -25,10 +25,10 @@ export function readTool(description: string, executor: boolean,
     name: 'orchestrator_read',
     description,
     schema: z.object({
-      resource: z.string().min(1).describe(`The resource, one of: ${resourceGrammar(executor)}.`),
-      offset: z.number().int().min(0).default(0).describe('Copy next_offset from the previous page; it counts characters of a text and items of a list.'),
+      resource: z.string().min(1).describe(`资源，取自：${resourceGrammar(executor)}。`),
+      offset: z.number().int().min(0).default(0).describe('从上一页复制 next_offset；它按文本的字符数和列表的条目数计数。'),
       limit: z.number().int().min(1).max(8000).optional()
-        .describe('Characters of a text, 4000 by default and 8000 at most, or items of a list, 20 by default and 50 at most.'),
+        .describe('文本的字符数，默认 4000、至多 8000；或列表的条目数，默认 20、至多 50。'),
     }).strict(),
     execute: async (args, signal) => read(args.resource, args.offset, args.limit, signal),
   })

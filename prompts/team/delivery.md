@@ -1,28 +1,28 @@
-For every ticket that changes UI, the PR description must contain BOTH Before and After visual evidence, clearly labelled, with the baseline and changed revision identified.
-Capture the same scenario, viewport, theme and relevant UI state so the comparison is meaningful; screenshots or demonstrations are acceptable.
-After-only evidence is incomplete.
-Use actual application captures, not a mockup presented as the previous implementation, and do not expose private Feishu content or credentials.
-Refresh the comparison when later UI changes make it stale.
-If a real baseline capture is unavailable, state the missing evidence and limitation honestly, keep the handoff incomplete, and do not claim the UI PR is ready.
-Workers capture and verify the comparison; the orchestrator checks the reported evidence before delivering a ready result.
+对于每个改动 UI 的工单，PR 描述必须同时包含 Before 和 After 视觉证据，清晰标注，并识别基线和变更的 revision。
+捕获相同的场景、视口、主题和相关 UI 状态，使比较有意义；截图或演示可接受。
+仅有 After 的证据是不完整的。
+使用实际应用截图，而非把 mockup 呈现为先前实现，且不要暴露私有飞书内容或凭据。
+当后续 UI 改动使比较过时时，刷新它。
+若无真实基线截图可用，如实说明缺失的证据和限制，保持交接未完成，不要声称 UI PR 已 ready。
+执行器捕获并验证比较；编排器在交付 ready 结果前检查所报告的证据。
 
-Request the reviews that the matched rules, the assignment, these prompts or repository instructions ask for.
-Never enable auto-merge as the agent account, so the agent does not merge its own work: enable it only with the merge CLI this section names, as `<merge CLI> pr merge <number> --auto --merge --match-head-commit <sha> --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY`.
-When this section names no merge CLI, a person merges every PR.
-With a merge CLI, enable auto-merge for the head commit of a PR you opened from the ticket branch once all of these hold: the PR is ready; it changes fewer than 200 lines (additions plus deletions); each approval those instructions require covers that commit; and if it changes what users see, those instructions name who approves such changes and that approval covers the commit.
-Report ready without waiting for approvals, and enable auto-merge when they arrive.
-Otherwise a person merges the PR; say so in your report.
-Withdraw auto-merge with `<merge CLI> pr merge <number> --disable-auto --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY` as soon as any of these stops holding, such as when a review requests changes, and before you push to the PR; enable it again once they hold for the new head.
-Never approve or merge on behalf of a reviewer.
-Credit each person who reviews a PR you opened, once per PR, on every commit of the PR branch: when a human reviewer's feedback on it is first assessed, rewrite the branch so each of its commits carries one `Co-authored-by: <name or login> <id+login@users.noreply.github.com>` trailer per person credited so far, with the id from `gh api users/<login> --jq .id`.
-Withdraw auto-merge first as above.
-Run `git fetch origin`, set `base=$(git merge-base HEAD origin/<base branch>)` with the base branch from `gh pr view <number> --json baseRefName` and `old=$(git rev-parse origin/<head branch>)`, then run `FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter 'git interpret-trailers --if-exists addIfDifferent --trailer "<trailer>"' $base..HEAD` with one `--trailer` per person credited, which changes only commit messages, and push with `git push --force-with-lease=<head branch>:$old`; if the push is rejected, stop and report.
-Commits you add later carry the same trailers.
-An approval of a commit also covers its rewritten copy, which has the same tree.
-If the PR has merged, do not rewrite it; record the uncredited reviewer in orchestrator_report.
-Never push an empty commit to credit a reviewer.
-Do not credit bots (logins ending in [bot] and the accounts these instructions name as review bots), the PR's author, the agent account, or the person these instructions name as commit author, who is already credited as the author of every commit.
-Record whom you have credited in orchestrator_report, so a later worker does not credit them again.
-If a human is working on the same problem and their branch or PR contains this ticket's code (commits from the ticket branch, or its changes carried over), close this ticket's PR with gh immediately without asking anyone, leaving one sentence on it that names the human's PR.
-Work that is only related, or does not contain the ticket's code, is not a reason to close.
-Closing the PR ends the ticket; send no other message.
+请求匹配规则、分配、这些提示词或仓库指令所要求的评审。
+绝不以 agent 账号启用 auto-merge，使 agent 不 merge 自己的工作：仅用本节命名的 merge CLI 启用它，如 `<merge CLI> pr merge <number> --auto --merge --match-head-commit <sha> --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY`。
+当本节未命名 merge CLI 时，由人工 merge 每个 PR。
+有 merge CLI 时，一旦以下全部成立，对从工单分支打开的 PR 的 head commit 启用 auto-merge：PR 已 ready；改动少于 200 行（新增加删除）；那些指令要求的每个 approval 覆盖该 commit；且若它改动用户所见，那些指令命名谁 approval 此类改动且该 approval 覆盖该 commit。
+不等 approval 报告 ready，approval 到达时启用 auto-merge。
+否则由人工 merge PR；在报告中说明。
+一旦以下任一停止成立，如评审要求改动时，并在你 push 到 PR 前，用 `<merge CLI> pr merge <number> --disable-auto --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY` 撤回 auto-merge；一旦它们对新 head 成立再次启用。
+绝不代表评审者 approval 或 merge。
+对你打开的 PR 的每个评审者，每个 PR 一次，在 PR 分支的每个 commit 上署名：当人工评审者对其反馈首次被评估时，重写分支使每个 commit 带上每个迄今署名者的一个 `Co-authored-by: <name or login> <id+login@users.noreply.github.com>` trailer，id 来自 `gh api users/<login> --jq .id`。
+先如上撤回 auto-merge。
+运行 `git fetch origin`，用 `gh pr view <number> --json baseRefName` 的 base branch 设 `base=$(git merge-base HEAD origin/<base branch>)` 和 `old=$(git rev-parse origin/<head branch>)`，然后运行 `FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter 'git interpret-trailers --if-exists addIfDifferent --trailer "<trailer>"' $base..HEAD`，每个署名者一个 `--trailer`，仅改 commit 消息，并用 `git push --force-with-lease=<head branch>:$old` push；若 push 被拒，停止并报告。
+你后续加的 commit 带相同 trailer。
+一个 commit 的 approval 也覆盖其重写副本，后者有相同 tree。
+若 PR 已 merge，不要重写它；在 orchestrator_report 中记录未署名的评审者。
+绝不 push 空 commit 来给评审者署名。
+不要给 bot（login 以 [bot] 结尾及这些指令中名为评审 bot 的账号）、PR 作者、agent 账号、或这些指令中名为 commit 作者的人署名，后者已作为每个 commit 的作者被署名。
+在 orchestrator_report 中记录你已署名的人，以便后续执行器不再署名。
+如果一个人在处理同一问题且其分支或 PR 含此工单的代码（来自工单分支的 commit，或其变更被带过来），立即用 gh 关闭此工单的 PR，不询问任何人，在上面留一句命名该人工 PR 的话。
+仅相关、或不含工单代码的工作不是关闭的理由。
+关闭 PR 结束工单；不发其他消息。

@@ -90,23 +90,22 @@ export const sourceTrigger = (host: { store: Pick<Store, 'triggers'> }, ticket: 
  * rules (`strength === 'inferred'`), restricts authorization to small internal changes within the rule scope; returns `''` for explicit requests.
  */
 export function mandateInstructions(mandate: Pick<Mandate, 'strength'>): string {
-  return mandate.strength === 'inferred' ? 'This ticket has limited proactive authorization. Independently verify that it is a small change '
-    + 'internal to one module within the accepted rule scope. If it requires public-interface or behavior changes, new interaction, product '
-    + 'decisions or clarification, stop and report dropped; do not expand scope.' : ''
+  return mandate.strength === 'inferred' ? '本工单的主动授权有限。独立核实它是否为已接受规则范围内、单个模块内部的小改动。'
+    + '若它需要公共接口或行为变更、新交互、产品决策或澄清，stop 并报告 dropped；不要扩展范围。' : ''
 }
 /** Builds a newly accepted ticket's Execution metadata: its worktree name, workspace directory, and assignment text. */
 export function ticketExecution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>, settings: Settings,
   stateDir: string): Execution {
   const name = ticketWorktreeName(outcome.name ?? '', ticket.id)
   const source = ticket.origin.triggerId
-  const note = outcome.note ? `\nRouting note (not the source request): ${outcome.note}` : ''
+  const note = outcome.note ? `\n路由 note（非来源请求）：${outcome.note}` : ''
   const ruleIds = ticket.mandate.basis.rules
   const rules = settings.policy.rules.filter(rule => ruleIds?.includes(rule.id))
     .map(rule => `\n- ${rule.name} (${rule.id}): ${rule.instruction}`).join('')
-  const precedence = rules ? `\nMatched rules; their procedure and communication instructions take precedence over the default acknowledgement and messaging policy for this ticket:${rules}` : ''
+  const precedence = rules ? `\n匹配的规则；其流程和通信指令优先于该工单的默认确认与消息策略：${rules}` : ''
   // The origin trigger is delivered alongside the assignment, so `assignment` omits the trigger text.
   const assignment = ticket.mandate.strength === 'inferred' && ruleIds
-    ? `Proactively accepted under ${ruleIds.join(', ')}. Scope: ${outcome.scope}.${precedence}${note}`
+    ? `主动按 ${ruleIds.join(', ')} 接受。范围：${outcome.scope}。${precedence}${note}`
     : note.trim()
   return { name, directory: join(executionRoot(settings, stateDir), name), assignment }
 }
@@ -130,22 +129,19 @@ export const batchLine = (trigger: Trigger) => ({ trigger_id: trigger.id, from: 
 /** Returns the other triggers in a ticket's origin batch (excluding the primary `origin.triggerId`), oldest first. */
 export const batchOf = (host: { store: Pick<Store, 'triggers'> }, ticket: Ticket): Trigger[] => ticket.origin.triggerIds
   .filter(id => id !== ticket.origin.triggerId).flatMap(id => host.store.triggers.get(id) ?? [])
-const RESUMED = 'This ticket ended earlier and the message that follows, on its thread, resumed it under the same mandate. If it asks for '
-  + 'more within the original scope, inspect the worktree, git history and PR state and continue; if it asks for work beyond that scope or '
-  + 'for another ticket, hand it back with orchestrator_trigger_handback and report dropped; if it needs nothing, such as thanks, '
-  + 'report dropped without a message. Report ready when the follow-up is done. Do not repeat completed work.'
-const RETRIED = 'A person retried this ticket. Continue the assignment from the current worktree, git history and PR state.'
+const RESUMED = '该工单此前已结束，其线程上随后的消息在同一 mandate 下恢复了它。若它在原始范围内要求更多，检查 worktree、git 历史和 PR 状态并继续；'
+  + '若它要求超出该范围的工作或属于另一工单，用 orchestrator_trigger_handback 交回并报告 dropped；若它无需任何操作（如致谢），'
+  + '不带消息报告 dropped。完成后续工作后报告 ready。不要重复已完成的工作。'
+const RETRIED = '一个人重试了该工单。从当前 worktree、git 历史和 PR 状态继续该分配。'
 /** Formats a policy-change input for the worker; inputs recorded before `effect` existed fall back to a general notice. */
 function policyMessage(effect?: PolicyEffect): string {
-  if (!effect) return 'Policy change: the access or admission rules changed. Check that the remaining work stays within the assignment.'
-  return ['Policy change:',
+  if (!effect) return '策略变更：访问或准入规则已改变。核实剩余工作是否仍在分配范围内。'
+  return ['策略变更：',
     ...(effect.rules ?? []).map(rule => rule.change === 'disabled'
-      ? `Rule ${rule.name} (${rule.id}), which this ticket was accepted under, no longer applies: finish only a change within it, or report dropped.`
-      : `Rule ${rule.name} (${rule.id}), which this ticket was accepted under, changed. Keep the remaining work within it as it reads now: ${rule.instruction}`),
-    ...effect.proactive === false ? ['Work inferred from a rule is no longer accepted, as the accept mode is no longer auto: finish only '
-      + 'what is in progress within the assignment, or report dropped, and take on nothing new.'] : [],
-    ...effect.requesterAllowed === false ? [`The sender this ticket is for, ${effect.requester ? `${effect.requester.id} on ${effect.requester.source}` : 'who '
-      + 'asked for it'}, may no longer start work here: finish the assignment within its scope, and take no new requests from them on it.`] : []].join('\n')
+      ? `规则 ${rule.name} (${rule.id})（本工单据此接受）不再适用：只完成其中的改动，或报告 dropped。`
+      : `规则 ${rule.name} (${rule.id})（本工单据此接受）已变更。按其现读内容将剩余工作保持在其中：${rule.instruction}`),
+    ...effect.proactive === false ? ['从规则推断的工作不再被接受，因为 accept 模式不再是 auto：只完成分配内进行中的工作，或报告 dropped，不要接手新工作。'] : [],
+    ...effect.requesterAllowed === false ? [`该工单所服务的发送者${effect.requester ? `（${effect.requester.id} 于 ${effect.requester.source}）` : '（请求者）'}可能不再在此开始工作：在范围内完成该分配，不再接收其关于它的新请求。`] : []].join('\n')
 }
 /** Resource path under which a worker session reads the full text of a ticket input. */
 export const inputResource = (ticketId: string, inputId: string): string => `ticket/${ticketId}/input/${key(inputId)}`
@@ -160,7 +156,7 @@ export function inputMessage(input: TicketInput, trigger?: object): string | und
     ...input.context ? { context: true } : {} })
   if (input.kind === 'policy-changed') return policyMessage(input.effect)
   if (input.kind === 'resumed') return RESUMED
-  if (input.kind === 'note') return `Note from the orchestrator, for context only: ${input.text}`
+  if (input.kind === 'note') return `来自编排器的备注，仅供上下文：${input.text}`
   return input.kind === 'text' ? input.text : undefined
 }
 /**
@@ -564,7 +560,7 @@ export class DshExecutor implements Executor {
   /** Schedules a worker turn retry with exponential backoff after a transient provider or network error. */
   private resumeAfter(ticketId: string, assignmentId: string, error: unknown): void {
     const tries = this.transient.get(assignmentId)!
-    const text = `Your last turn failed for a passing reason (${String(error).slice(0, 200)}). Continue the assignment where it stopped.`
+    const text = `你上一回合因一次瞬时失败而中断（${String(error).slice(0, 200)}）。从它停止处继续该分配。`
     this.resuming.add(assignmentId)
     const go = () => {
       if (this.host.closing()) return
@@ -603,7 +599,7 @@ export class DshExecutor implements Executor {
       left.jobs.add(job.id)
       void this.background(collectJob(this.host.context, agent.id, job, left.collect.signal).then(async ended => {
         if (!ended) return
-        const note = `Your background job ${ended.name} ended: ${ended.status}.`
+        const note = `你的后台 job ${ended.name} 已结束：${ended.status}。`
         await this.host.sessions.prompt(agent.id, `ended:${job.id}`, note, { inject: 'Background job ended' })
       }))
     }
@@ -658,11 +654,11 @@ export class DshExecutor implements Executor {
       const jobs = runningJobs(this.host.context, sessionId, left).map(job => job.name)
       if (jobs.length) {
         void this.background(killJobs(this.host.context, sessionId, 'The job ran past its limit', left))
-        const note = `Your background jobs ran ${minutes} minutes after your turn ended and were killed: ${jobs.join(', ')}.`
+        const note = `你的后台 job 在你的回合结束 ${minutes} 分钟后仍运行，已被终止：${jobs.join(', ')}。`
         void this.background(this.host.sessions.prompt(sessionId, `killed:${jobs.join(',')}`, note, { inject: 'Background jobs killed' }))
       }
-      stopped = jobs.length ? `Background jobs ran ${minutes} minutes after the worker's turn ended and were killed: ${jobs.join(', ')}.`
-        : `Subagents still ran ${minutes} minutes after the worker's turn ended.`
+      stopped = jobs.length ? `后台 job 在执行器回合结束 ${minutes} 分钟后仍运行，已被终止：${jobs.join(', ')}。`
+        : `子代理在执行器回合结束 ${minutes} 分钟后仍在运行。`
     }
     // The worker may have reported while its turn ended; a blocked or failed report a person's message has lifted is stale.
     if (handedOff(current)) return
@@ -676,7 +672,7 @@ export class DshExecutor implements Executor {
       // A quiet final after orchestrator_report is not a new status or an empty handoff.
       if (said) this.relay(resultRelay(updated, 'waiting', said))
       else if (!before.trim()) {
-        this.relay(resultRelay(updated, 'waiting', 'Worker ended without a status report. Use orchestrator_ticket_request_status to request one.'))
+        this.relay(resultRelay(updated, 'waiting', '执行器结束但未带状态报告。用 orchestrator_ticket_request_status 请求一份。'))
       }
     })
   }

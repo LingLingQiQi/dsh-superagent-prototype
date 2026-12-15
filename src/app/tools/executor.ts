@@ -23,14 +23,14 @@ export interface ExecutorToolsHost {
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   const ticketId = ticket.id
   return [
-    readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
+    readTool('读取 resource 参数列出的、属于本工单的资源的一页。跟随 next_offset，以及页面指明的 next_resource。',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
     tool({
       name: 'orchestrator_ack',
-      description: 'Acknowledge one original human request before substantial work, as the replies section says; it posts as a reply to that message.',
+      description: '按回复一节所述，在实质工作前确认一个原始的人工请求；它作为对该消息的回复发布。',
       schema: z.object({
         trigger_id: z.string(),
-        text: AcknowledgementSchema.describe(`At most ${IM_WORDS} words; Markdown is supported.`),
+        text: AcknowledgementSchema.describe(`至多 ${IM_WORDS} 词；支持 Markdown。`),
       }).strict(),
       execute: async args => {
         const reply = host.engine.reply({ purpose: 'acknowledgement', ticketId, triggerId: args.trigger_id, text: args.text })
@@ -40,19 +40,19 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     }),
     tool({
       name: 'orchestrator_thread_unrelated',
-      description: 'Stop following an attached thread that is not about this ticket, as the work section says; its own threads cannot be dropped.',
+      description: '按工作一节所述，停止跟随一个与本工单无关的已 attach 线程；工单自身的线程不能取消。',
       schema: z.object({
-        thread: z.string().min(1).describe('The thread key, which trigger/<id> of one of its messages shows as thread, such as feishu:<chat>:<root> or github:<number>.'),
-        reason: z.string().trim().min(1).max(300).describe('One sentence on why the thread is not about this ticket.'),
+        thread: z.string().min(1).describe('线程 key，其某条消息的 trigger/<id> 显示为 thread，如 feishu:<chat>:<root> 或 github:<number>。'),
+        reason: z.string().trim().min(1).max(300).describe('一句话说明该线程为何与本工单无关。'),
       }).strict(),
       execute: async args => { host.engine.markUnrelated(ticketId, args.thread, args.reason); return { removed: true, thread: args.thread } },
     }),
     tool({
       name: 'orchestrator_thread_follow',
-      description: 'Follow a related thread, such as an Issue or another PR, for context only.',
+      description: '仅出于上下文，跟随一个相关线程，如某个 Issue 或另一个 PR。',
       schema: z.object({
-        thread: z.string().describe('Thread key, such as github:<number>.'),
-        reason: z.string().trim().min(1).max(300).describe('How it relates, in one sentence.'),
+        thread: z.string().describe('线程 key，如 github:<number>。'),
+        reason: z.string().trim().min(1).max(300).describe('一句话说明其关联。'),
       }).strict(),
       execute: async args => host.store.atomic(() => {
         const at = args.thread.indexOf(':')
@@ -64,23 +64,23 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     }),
     tool({
       name: 'orchestrator_trigger_handback',
-      description: 'Hand back a message that asks for work beyond this ticket or for another one, for a fresh assessment; once per message. queued is false while another ticket still decides it, and for a message that was never this ticket\'s to decide, such as a bot\'s, which is assessed without it.',
+      description: '把请求超出本工单的工作或属于另一工单的消息交回，以供重新评估；每条消息一次。当另一工单仍在决定它时 queued 为 false；对于从未属于本工单决定的消息（如 bot 的），则不带它评估。',
       schema: z.object({
         trigger_id: z.string().min(1),
-        reason: z.string().trim().min(1).max(300).describe('One sentence on what it asks for beyond this ticket.'),
+        reason: z.string().trim().min(1).max(300).describe('一句话说明它超出本工单的请求。'),
       }).strict(),
       execute: async args => ({ trigger_id: args.trigger_id, queued: host.engine.handback(ticketId, args.trigger_id, args.reason) }),
     }),
     tool({
       name: 'orchestrator_report',
-      description: 'Report progress, ready, blocked, failed or dropped, as the work and handoff sections say.',
+      description: '按工作和交接一节所述，报告 progress、ready、blocked、failed 或 dropped。',
       schema: z.object({
         state: z.enum(['progress', 'ready', 'blocked', 'failed', 'dropped']),
         summary: z.string().min(1),
-        human_action: z.string().trim().min(1).max(1000).nullish().describe('One concrete question for a person, also with state=progress; omit to keep the pending one, null to clear it.'),
-        question_for_trigger_id: z.string().optional().describe('With human_action: the human message that raised the question, which is asked where that person wrote.'),
-        pr_number: z.number().int().positive().nullish().describe(`The ticket's PR: its source PR, or one by ${host.github.deployment.github.login} from a branch named after this ticket (DSH_SUPERAGENT_NAME).`),
-        reply_to_trigger_id: z.string().optional().describe('The explicit human question this report answers; never for ordinary progress.'),
+        human_action: z.string().trim().min(1).max(1000).nullish().describe('给一个人的具体问题，也可用于 state=progress；省略以保留待处理的，用 null 清除它。'),
+        question_for_trigger_id: z.string().optional().describe('配合 human_action：提出该问题的人工消息，问题在该人写消息的地方提出。'),
+        pr_number: z.number().int().positive().nullish().describe(`该工单的 PR：其来源 PR，或由 ${host.github.deployment.github.login} 从以本工单命名的分支创建的 PR (DSH_SUPERAGENT_NAME)。`),
+        reply_to_trigger_id: z.string().optional().describe('本报告所回答的显式人工问题；绝不用于普通 progress。'),
       }).strict(),
       execute: async (args, signal) => {
         const current = host.store.tickets.get(ticketId)

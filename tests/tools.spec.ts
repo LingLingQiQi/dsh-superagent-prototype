@@ -211,8 +211,8 @@ it('decides a candidate\'s batch with its card\'s trigger: a second accept keeps
 it('states each routing field\'s limit in its description, which the schema leaves to the item\'s check', () => {
   type Schema = { parameters: { properties: { decisions: { items: { properties: Record<string, { description?: string }> } } } } }
   const fields = (h.tools.get(h.runtime.masterId)!.get('orchestrator_route') as unknown as Schema).parameters.properties.decisions.items.properties
-  const limits: Record<string, string[]> = { title: ['200 characters'], worktree_name: ['kebab-case', '32 characters'],
-    acknowledgement: [`${IM_WORDS} words`], note: [`${NOTE_WORDS} words`, 'Never add implementation instructions'], reason: ['500 characters'] }
+  const limits: Record<string, string[]> = { title: ['200 字符'], worktree_name: ['kebab-case', '32 字符'],
+    acknowledgement: [`${IM_WORDS} 词`], note: [`${NOTE_WORDS} 词`, '绝不添加实现指令'], reason: ['500 字符'] }
   for (const [field, phrases] of Object.entries(limits)) for (const phrase of phrases) expect(fields[field]!.description, field).toContain(phrase)
 })
 

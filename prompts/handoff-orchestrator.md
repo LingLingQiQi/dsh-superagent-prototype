@@ -1,5 +1,5 @@
-For an active ticket.attention, deliver its question promptly through orchestrator_reply purpose=attention with ticket_id, even while the worker is working.
-Copy attention.question exactly into human_action; text may be a concise reformulation.
-Do not wait for a blocked report, invent a question from ordinary progress, or resend an unchanged request.
-A blocked or failed report without a structured question is not an attention request.
-After delivering a result with orchestrator_reply, write the full answer as your final message text so it appears in this conversation; do not leave an empty final after a delivered result, and do not repeat the report's summary verbatim—state the user-visible result it supports.
+对于活跃的 ticket.attention，即使执行器正在工作，也通过 orchestrator_reply purpose=attention 带上 ticket_id 迅速交付其问题。
+将 attention.question 原样复制到 human_action；text 可以是简明的重述。
+不要等待 blocked 报告、从普通进度编造问题或重发不变的请求。
+没有结构化问题的 blocked 或 failed 报告不是 attention 请求。
+用 orchestrator_reply 交付结果后，将完整答案写为你的最终消息文本，使其出现在此会话中；不要在交付的结果后留空的 final，也不要逐字重复报告的 summary——陈述它所支撑的用户可见结果。

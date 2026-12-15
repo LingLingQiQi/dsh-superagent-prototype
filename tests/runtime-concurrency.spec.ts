@@ -198,7 +198,7 @@ it('lets a worker go on after a passing provider failure, three times, before it
     fail(busy)
     await vi.advanceTimersByTimeAsync(15_000)
     expect(h.deliveries.mock.calls.map(([call]) => call).filter(call => call.sessionId === one.sessionId).at(-1)!.text)
-      .toContain('Your last turn failed for a passing reason')
+      .toContain('你上一回合因一次瞬时失败而中断')
     expect(latestAssignment(ticket())?.report).toBeUndefined()
   } finally { vi.useRealTimers() }
   fail(busy); fail(busy)
@@ -210,7 +210,7 @@ it('lets a worker go on after a passing provider failure, three times, before it
 describe('a worker that goes on after a passing failure', () => {
   const busy = () => Object.assign(new Error('Service Unavailable'), { status: 503 })
   const told = (sessionId: string) => h.deliveries.mock.calls.map(([call]) => call)
-    .filter(call => call.sessionId === sessionId && call.text.includes('Your last turn failed for a passing reason'))
+    .filter(call => call.sessionId === sessionId && call.text.includes('你上一回合因一次瞬时失败而中断'))
   it('starts the count of passing failures again once its turn ends as turns do', async () => {
     const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
     const agent = h.agents.get(one.sessionId)!
@@ -342,7 +342,7 @@ describe('a worker whose work runs in the background', () => {
     expect(h.jobs.released).toBe(1)
     // The worker reads of the end at its next turn.
     await vi.waitFor(() => expect(h.agents.get(one.sessionId)!.inject).toHaveBeenCalledWith(expect.objectContaining({
-      content: [expect.objectContaining({ text: `Your background job ${job} (pnpm dev) ended: completed.` })] })))
+      content: [expect.objectContaining({ text: `你的后台 job ${job} (pnpm dev) 已结束：completed。` })] })))
     await h.runtime.idle()
     expect(h.runtime.executor.activeCount()).toBe(0)
     expect(h.relays(h.runtime.masterId)).toHaveLength(relayed)
@@ -485,11 +485,11 @@ describe('a worker whose work runs in the background', () => {
       await minutes(1)
     } finally { vi.useRealTimers() }
     await vi.waitFor(() => expect(latestAssignment(ticket())?.report).toMatchObject({ state: 'waiting', summary: 'The tests run in the background.\n\n'
-      + `Background jobs ran 30 minutes after the worker's turn ended and were killed: ${job} (pnpm test).` }))
+      + `后台 job 在执行器回合结束 30 分钟后仍运行，已被终止：${job} (pnpm test)。` }))
     expect(h.jobs.service.kill).toHaveBeenCalledWith(job, one.sessionId, expect.any(String))
     // The kill was collected, so the worker reads of it at its next turn.
     expect(h.agents.get(one.sessionId)!.inject).toHaveBeenCalledWith(expect.objectContaining({ content: [expect.objectContaining({
-      text: `Your background jobs ran 30 minutes after your turn ended and were killed: ${job} (pnpm test).` })] }))
+      text: `你的后台 job 在你的回合结束 30 分钟后仍运行，已被终止：${job} (pnpm test)。` })] }))
     // Stopping its subagent would wake it with the end, in the Assignment it was just reported waiting in.
     expect(h.subagents.live(child)).toBe(true)
     expect(h.relays(h.runtime.masterId).at(-1)).toMatchObject({ kind: 'worker_report', state: 'waiting' })
@@ -500,7 +500,7 @@ describe('a worker whose work runs in the background', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try { idle(one.sessionId); await minutes(30) } finally { vi.useRealTimers() }
     await vi.waitFor(() => expect(latestAssignment(h.runtime.store.tickets.get(one.ticket.id)!)?.report).toMatchObject({ state: 'waiting',
-      summary: 'Subagents still ran 30 minutes after the worker\'s turn ended.' }))
+      summary: '子代理在执行器回合结束 30 分钟后仍在运行。' }))
   })
   it('holds a delivery that reached a worker while a hand-off stopped its subagents until the stop ended', async () => {
     const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
@@ -891,11 +891,11 @@ describe('the Executor\'s parts', () => {
     expect(execution).toEqual(expect.objectContaining({ name: 'fix-typo-ticket-01234' }))
     expect(execution).not.toHaveProperty('session')
     // The source Trigger goes with the assignment, so the text does not point at it.
-    expect(execution.assignment).toContain('Scope: the typo.')
+    expect(execution.assignment).toContain('范围：the typo。')
     expect(execution.assignment).not.toContain('trigger/tr1')
     expect(ticketExecution({ ...ticket, mandate: { ...ticket.mandate, strength: 'explicit' } } as Ticket,
       { kind: 'accept', title: 'Fix', scope: 'Fix', reason: 'r', name: 'fix-login', note: 'the login page' } as never, settings, '/state').assignment)
-      .toBe('Routing note (not the source request): the login page')
+      .toBe('路由 note（非来源请求）：the login page')
     // The worker's system prompt holds the limits an inferred Mandate sets, so the assignment does not repeat them.
     expect(execution.assignment).not.toContain(mandateInstructions(ticket.mandate))
     expect(execution.assignment).toContain('- Copy fixes (copy): Fix typos only.')
@@ -917,14 +917,14 @@ describe('the Executor\'s parts', () => {
     const changed = inputMessage({ id: 'i3', kind: 'policy-changed', at: '', from: 'v1', to: 'v2', effect: { requesterAllowed: false,
       requester: { source: 'github', id: 'ci-bot' },
       rules: [{ id: 'copy', name: 'Copy fixes', change: 'changed', instruction: 'Fix typos only.' }, { id: 'visual', name: 'Visual', change: 'disabled' }] } })!
-    expect(changed).toContain('Rule Copy fixes (copy), which this ticket was accepted under, changed. Keep the remaining work within it as it reads now: Fix typos only.')
-    expect(changed).toContain('Rule Visual (visual), which this ticket was accepted under, no longer applies')
+    expect(changed).toContain('规则 Copy fixes (copy)（本工单据此接受）已变更。按其现读内容将剩余工作保持在其中：Fix typos only.')
+    expect(changed).toContain('规则 Visual (visual)（本工单据此接受）不再适用')
     // The sender is named, a bot as a person.
-    expect(changed).toContain('The sender this ticket is for, ci-bot on github, may no longer start work here')
+    expect(changed).toContain('该工单所服务的发送者（ci-bot 于 github）可能不再在此开始工作')
     expect(changed).not.toContain('person')
     expect(changed).not.toContain('v2')
     const mode = inputMessage({ id: 'i6', kind: 'policy-changed', at: '', from: 'v1', to: 'v2', effect: { proactive: false } })!
-    expect(mode).toContain('Work inferred from a rule is no longer accepted, as the accept mode is no longer auto')
+    expect(mode).toContain('从规则推断的工作不再被接受，因为 accept 模式不再是 auto')
     expect(mode).not.toContain('sender')
     expect(inputMessage({ id: 'i5', kind: 'resumed', at: '', triggerId: 'tr2' })).not.toContain('tr2')
     expect(inputMessage({ id: 'i4', kind: 'reopen', at: '' } as never)).toBeUndefined()

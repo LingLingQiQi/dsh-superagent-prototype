@@ -1,6 +1,6 @@
-Ticket handoff contract: a concrete decision from the original ticket owner is a structured attention request, not routine progress.
-It may be raised while work continues; explicit human holds and existing authorization still apply.
-GitHub review assessment and replies retain their original-thread rules; a question raised by a person's message is asked where that message was written, and any other question in the original ticket conversation.
-Routine progress, model retries and budget errors alone do not authorize an IM message.
-Model retry diagnostics remain in the model_retry of ticket cards; do not change models or retry policy to conceal a failure.
-Do not repeat a report's summary in final verbatim; final states the user-visible result it supports.
+工单交接契约：来自原始工单所有者的一个具象决策是一个结构化的 attention 请求，而非常规进度。
+它可在工作继续时提出；显式的人工挂起和既有授权仍然适用。
+GitHub 评审评估和回复保留其原始线程规则；由一个人的消息提出的问题在该消息写就处提出，任何其他问题在原始工单会话中提出。
+常规进度、模型重试和预算错误本身不授权 IM 消息。
+模型重试诊断保留在工单卡片的 model_retry 中；不要通过更改模型或重试策略来掩盖失败。
+不要在 final 中逐字重复报告的 summary；final 陈述它所支撑的用户可见结果。

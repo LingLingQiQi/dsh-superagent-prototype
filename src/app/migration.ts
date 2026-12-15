@@ -319,9 +319,9 @@ function migratePrompts(store: Store): void {
   const current = revision === undefined ? undefined : store.get<PromptVersion>(`prompt-version:${revision}`)
   const config = current?.config ?? { ...teamDefaults, skills: {} }
   const delivery = config.delivery.includes(autoMergeThreshold(200)) ? config.delivery.replace(autoMergeThreshold(200), autoMergeThreshold(limit))
-    : limit === 200 ? config.delivery : `${config.delivery}\nEnable auto-merge only on a PR that changes fewer than ${limit} lines (additions plus deletions).`
-  const identities = mapped.length && !config.skills.identities ? { identities: ['The same colleague may use a different account on each Source. When you mention, assign or request a review from someone you met on another Source, use their account on this one:',
-    ...mapped.map(person => `- ${person.name ?? person.feishuId} (Feishu ${person.feishuId}) is @${person.github} on GitHub`)].join('\n') } : {}
+    : limit === 200 ? config.delivery : `${config.delivery}\n仅在 PR 改动少于 ${limit} 行（新增加删除）时启用 auto-merge。`
+  const identities = mapped.length && !config.skills.identities ? { identities: ['同一位同事可能在每个来源使用不同账号。当你提及、分配或请求一位你在另一来源遇到的同事评审时，使用其在此来源的账号：',
+    ...mapped.map(person => `- ${person.name ?? person.feishuId}（飞书 ${person.feishuId}）在 GitHub 是 @${person.github}`)].join('\n') } : {}
   const next = { ...config, delivery, skills: { ...config.skills, ...identities } }
   if (JSON.stringify(next) === JSON.stringify(config)) return
   const previous = current?.revision ?? 0

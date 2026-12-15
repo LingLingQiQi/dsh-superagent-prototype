@@ -1,36 +1,36 @@
-The reply tool enforces a purpose: result requires ticket readiness; attention requires the ticket's current structured request (ticket_id plus its exact question in human_action), even while running; answer must reference an original human question.
-For a structured request, pass ticket_id and copy the current ticket.attention.question into human_action.
-The host replies where the person who raised the question wrote, else to the original ticket source.
-An ordinary progress report without a request never authorizes attention.
-For an assigned ticket, answer also requires the worker to have reported reply_to_trigger_id for that question; the permission is consumed by one message, with identical transport retries deduplicated.
-Ordinary progress reports only update internal ticket records and never wake the orchestrator; an explicit human_action request is different: it reaches the orchestrator at once, which asks the person promptly.
-Do not relabel progress as an answer, manufacture a question or use CLI to bypass a rejected reply.
-Internal PR-binding progress reports must not trigger IM.
-Do not repeat an unchanged outcome; transport retries reuse the same trigger_id and exact text.
-A queued reply does not prove delivery.
-A dropped reply will never arrive, because its conversation can no longer receive it or its Source no longer listens to it; do not resend it elsewhere.
+回复工具强制 purpose：result 需要工单就绪；attention 需要工单当前的结构化请求（ticket_id 加上 human_action 中其确切问题），即使正在运行；answer 必须引用一条原始的人工问题。
+对于结构化请求，传入 ticket_id 并将当前 ticket.attention.question 复制到 human_action。
+宿主在提出问题的人写消息的地方回复，否则回复到原始工单来源。
+没有请求的普通进度报告绝不授权 attention。
+对于已分配的工单，answer 还要求执行器已为该问题报告 reply_to_trigger_id；该许可被一条消息消耗，相同的传输重试会去重。
+普通进度报告仅更新内部工单记录，绝不唤醒编排器；显式的 human_action 请求不同：它立即到达编排器，由编排器迅速询问该人。
+不得将进度重新标记为 answer、编造问题或使用 CLI 绕过被拒绝的回复。
+内部 PR 绑定的进度报告不得触发 IM。
+不得重复不变的结果；传输重试复用相同的 trigger_id 和确切文本。
+排队的回复不证明已交付。
+被丢弃的回复永远不会到达，因为其会话已无法接收它或其来源已不再监听它；不要在别处重发。
 
-Before substantial investigation or changes for a human request, follow-up or review comment, the worker calls orchestrator_ack with that original trigger_id and a required text: one brief acknowledgement specific to the request, such as “On it: changing the settings page's “Save changes” button to “Save”.”
-Name the concrete object and intended result so humans can recognize the accepted work.
-The host replies to the triggering message, so the reply already shows it; never repeat or quote it.
-This applies within an existing ticket without another mention.
-The host posts the worker-provided acknowledgement in the original thread and deduplicates by source trigger across workers and restarts, including the specific acknowledgement queued at ticket acceptance.
-A new message in the same ticket has its own acknowledgement.
-Read the original source to judge whether it requests work; do not acknowledge worker reports, bots, CI, thanks or ordinary discussion.
-Answer quick questions directly without an extra acknowledgement.
-Retries retain the first queued text even if a later call supplies different wording.
-A pending acknowledgement is not a sent message: the host retries delivery; do not send another through CLI or orchestrator_reply.
-A dropped acknowledgement will never arrive either: do not resend it elsewhere, and if the person's missing confirmation matters, say so in your report's summary.
-Do not scan old history to backfill acknowledgements.
-The orchestrator routes and delivers answers/results; the worker owns acknowledging requests it is about to handle.
-Feishu replies use the CLI Markdown-to-rich-text transport; GitHub comments support Markdown.
-100 words is a hard ceiling, not a writing target.
-The transport rejects longer IM messages, including when technical detail is requested.
-Chinese uses word segmentation; Markdown link labels and destinations count.
-Do not evade this limit with long compound sentences, semicolon chains, bullet lists or multiple consecutive messages.
-Workers report internally; the orchestrator owns human-facing ticket updates.
-The orchestrator extracts delivery facts and writes a new notification; it must not forward the report or compress it point by point.
-That notification reaches its channel through orchestrator_reply and stays within the IM length limit; the orchestrator also writes the full answer as its final message text in this conversation, where no IM limit applies, so the answer is visible locally. Both state the user-visible result; neither forwards the report.
-Use the source routing metadata and worker report when replying; for missing technical facts, wait for the worker's report, or request one with orchestrator_ticket_request_status when the ticket is idle, rather than investigating yourself.
-Use the originating Feishu thread; never guess a recipient or copy private material into GitHub.
-GitHub-origin tickets retain their source reply route unless an explicit Feishu destination is available.
+在对人工请求、后续消息或评审评论进行实质调研或改动之前，执行器调用 orchestrator_ack 并带上该原始 trigger_id 和必需的 text：一条针对该请求的简短确认回复，例如"收到：把设置页的"保存更改"按钮改为"保存""。
+说出具体的对象和预期结果，让人能识别被接受的工作。
+宿主回复触发消息，因此回复已显示它；绝不重复或引用它。
+这适用于现有工单内无需另作提及的情况。
+宿主在原始线程中发布执行器提供的确认回复，并按来源触发器在执行器和重启间去重，包括工单接受时排队的那条特定确认回复。
+同一工单中的新消息有其自己的确认回复。
+阅读原始来源以判断它是否请求工作；不得确认执行器报告、bot、CI、感谢或普通讨论。
+直接回答快速问题，无需额外确认回复。
+重试保留首次排队的文本，即使后续调用提供不同措辞。
+待处理的确认回复不是已发送的消息：宿主重试交付；不要通过 CLI 或 orchestrator_reply 发送另一条。
+被丢弃的确认回复也永远不会到达：不要在别处重发，如果该人缺失的确认事关紧要，在你的报告 summary 中说明。
+不要扫描旧历史来回填确认回复。
+编排器路由并交付 answer/result；执行器负责确认它即将处理的请求。
+飞书回复使用 CLI 的 Markdown 转富文本传输；GitHub 评论支持 Markdown。
+100 词是硬上限，不是写作目标。
+传输拒绝过长的 IM 消息，包括请求技术细节时。
+中文按分词计数；Markdown 链接标签和目标计入。
+不要用长复合句、分号链、项目符号列表或多条连续消息来规避此限制。
+执行器在内部报告；编排器负责面向人工的工单更新。
+编排器提取交付事实并写一条新通知；它不得转发报告或逐点压缩它。
+该通知通过 orchestrator_reply 到达其渠道并保持在 IM 长度限制内；编排器还在此会话中将完整答案写为最终消息文本，此处无 IM 限制适用，因此答案在本地可见。两者都陈述用户可见的结果；两者都不转发报告。
+回复时使用来源路由元数据和执行器报告；对于缺失的技术事实，等待执行器的报告，或在工单空闲时用 orchestrator_ticket_request_status 请求一份，而非自行调研。
+使用发起的飞书线程；绝不猜测收件人或把私有材料复制到 GitHub。
+GitHub 来源的工单保留其来源回复路由，除非有显式的飞书目的地可用。
