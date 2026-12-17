@@ -1,7 +1,7 @@
 /** Lifecycle, prompt/tool/skill decoration, message delivery, and budget retry tracking for orchestrator and worker DSH sessions. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { MessageId } from '@deepseek-ai/dsh-llm'
+import type { MessageId, UserMessage } from '@deepseek-ai/dsh-llm'
 import { scopeParentOf } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { dirname } from 'node:path'
@@ -98,6 +98,8 @@ export class Sessions {
   /** Decorated agents mapped to their registered disposers and skill scope until the agent is disposed or `Sessions.dispose()` runs. */
   private readonly bindings = new Map<Agent, SessionBinding>()
   private readonly retryHealth = new RetryHealth()
+  /** Ids of master composer messages already dispatched as triggers, so their echoes are not dispatched again. */
+  private readonly dispatched = new Set<string>()
   private readonly ctx: Context
   /** Registers ordered `relay` and `notice` effect handlers that deliver to the main Session. */
   constructor(private readonly host: SessionsHost) {
@@ -137,33 +139,108 @@ export class Sessions {
       if (status === 'idle' && !this.host.closing()) { this.retryHealth.clear(agent.id); this.updateModelHealth() }
     })
     // Relay a master Session's native composer submission: echo it into the inbox (surfaced by the next turn, after the
-    // session's protected head) and dispatch it as a desktop trigger, short-circuiting the native followup. Non-master
-    // agents and failures fall through to next().
+    // session's protected head) and dispatch it as a desktop trigger, rejecting the step so the native turn never reaches
+    // the model. Non-master agents and failures fall through to next().
     //
-    // The echo uses `agent.inject` (next-step inbox, no wake) rather than a direct `session.append('user/message', …,
+    // `agent/pre-step` is a public DSH event: the loop emits it after claiming a step's messages and before any model
+    // request, and a `reject` decision ends the turn as blocked. It replaces the `session/pre-prompt` waterfall, which the
+    // published DSH packages do not emit.
+    //
+    // The echo is queued with `agent.send(…, 'next-step', false)` rather than a direct `session.append('user/message', …,
     // { surfaceOp: 'append' })`. A direct surface write on a fresh session — one with no prior turn — becomes the first
     // surface entry, but the first entry must be a `system/message`: that is the protected head, and only a turn can write
     // it (a `system/message` requires turn + step). A `user/message` written there leaves the head unset, so the router
     // turn's later `system/message` throws `SessionFormatError: system/message requires a protected first surface head`,
-    // which crashes Host resume on the next boot. `inject` instead queues the message in the inbox; the relay's `steer`
-    // turn drains it at its first step, writing the head first, so the router's model-visible history is [user text,
-    // candidate card] — the spec intent — without ever breaking the head. `inject` does not wake the master model; only
-    // the relay's `steer` (the candidate card) does.
-    ctx.on('session/pre-prompt', async (event, next) => {
+    // which crashes Host resume on the next boot. Queueing it in the inbox instead lets the relay's `steer` turn drain it
+    // at its first step, writing the head first, so the router's model-visible history is [user text, candidate card] —
+    // the spec intent — without ever breaking the head.
+    //
+    // The wake flag must be false. A rejected step ends its turn, and the loop opens another turn at once when the inbox
+    // still holds a message; a waking echo would be claimed by that turn, rejected again, and re-queued without end. Only
+    // the relay's `steer` (the candidate card) wakes the master model.
+    //
+    // An echo is claimed again by the turn the relay starts, and by any later turn, until a step consumes it. It keeps its
+    // message id, so a message whose id was already dispatched is an echo: it is neither dispatched nor queued again, which
+    // leaves it to the step that is about to write it to the session. Only a message never seen before is new input.
+    //
+    // Only new input from a person is relayed. Everything else a step claims — an echo, the relay's candidate card, a
+    // notice — must reach the model, so a step with no new person's message passes through unchanged.
+    //
+    // The echo wakes the driver. The relay delivers its candidate card while this step is still being proposed, and a turn
+    // that ends on a rejected step does not open another one for what arrived meanwhile; without a wake the card would sit
+    // in the inbox unread. The wake is safe because the turn it opens claims only echoes and the card, which pass through.
+    ctx.on('agent/pre-step', async (event, next) => {
       if (event.agent.id !== this.host.masterId) return next()
+      const warn = (what: string, error: unknown): void => {
+        this.ctx.logger.warn('dsh-superagent master prompt relay: %s: %s', what, String(error))
+      }
       try {
-        const text = event.message.content
+        const fresh = event.messages.filter(message => !this.dispatched.has(message.id))
+        const typed = fresh
+          .filter((message): message is UserMessage & { source: { kind: 'user' } } => message.source.kind === 'user')
+        const text = typed
+          .flatMap(message => message.content)
           .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
           .map(part => part.text).join('\n')
+        if (!typed.length) return next()
         if (text) {
-          event.agent.inject(event.message)
-          this.host.dispatch(text)
+          for (const message of typed) this.dispatched.add(message.id)
+          // Anything else this step claimed, such as a card the relay delivered for an earlier message, goes straight back
+          // into the inbox, without a wake: rejecting this step must not drop it.
+          const agent = event.agent
+          const carried = event.messages.filter(message => !typed.some(typedMessage => typedMessage.id === message.id))
+          try {
+            for (const message of carried) agent.send(message, 'next-step', false)
+          } catch (error) {
+            warn('queueing a claimed message back failed', error)
+          }
+          try {
+            this.host.dispatch(text)
+          } catch (error) {
+            // Nothing reached the orchestrator, so the native step answers the message instead.
+            for (const message of typed) this.dispatched.delete(message.id)
+            warn('dispatch failed; falling back to the native step', error)
+            return next()
+          }
+          this.echoWhenCardIsIn(agent, typed)
         }
-        return { accepted: true }
+        // A person's message without text, such as an image alone, is neither dispatched nor answered by the model.
+        return { kind: 'reject' }
       } catch (error) {
-        this.ctx.logger.warn('dsh-superagent master prompt relay failed; falling back to native followup: %s', String(error))
+        warn('relay failed; falling back to the native step', error)
         return next()
       }
+    })
+  }
+  /**
+   * Queues the echo of a relayed person's message once the turn that relayed it has ended.
+   *
+   * The echo cannot be queued while that turn runs: a wake is ignored then, and DSH leaves what a rejected step parked in
+   * the inbox until the next wake. Queued from idle, it is read by the turn the relay's candidate card opens, and the model
+   * sees the person's text together with the card it answers through.
+   *
+   * Whether the echo wakes the master depends on the card. The relay delivers the card by `steer`, which wakes an idle
+   * driver but is merely parked while one runs. So a card already in the inbox when the master is idle arrived during the
+   * relayed turn and is parked with nothing to wake it: the echo's wake opens the turn that reads both. A card not there
+   * yet arrives while the master is idle and wakes it itself, so the echo must not wake: a turn the echo opened ahead of
+   * the card would show the model the person's text with no card to answer through, and the model answered in plain text
+   * and then again when the card came, which showed the same reply twice.
+   * @param agent - the master Session's agent.
+   * @param echo - the person's messages the relayed step claimed.
+   */
+  private echoWhenCardIsIn(agent: Agent, echo: readonly UserMessage[]): void {
+    const card = (): boolean => [...agent.inbox.nextTurn, ...agent.inbox.nextStep]
+      .some(message => message.source.kind === 'dsh-superagent')
+    void agent.whenIdle().then(() => {
+      if (this.host.closing()) return
+      try {
+        for (const message of echo) agent.send(message, 'next-step', card())
+      } catch (error) {
+        // The message has reached the orchestrator; letting the native step run as well would answer it twice.
+        this.ctx.logger.warn('dsh-superagent master prompt relay: echo failed; the message stays with the orchestrator: %s', String(error))
+      }
+    }, (error: unknown) => {
+      this.ctx.logger.warn('dsh-superagent master prompt relay: echo deferred; the master Session did not become idle: %s', String(error))
     })
   }
   /** Resolves or creates session `id` in workspace `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets `danger-full-access` permissions, and renames it to `title`. */

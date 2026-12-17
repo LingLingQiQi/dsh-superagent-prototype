@@ -295,6 +295,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/setup.ts` | Setup problems: `SetupError`, with a code, the place that fixes it and the English text the log, the main Session and the panel share |
 | `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation; `sourceAcceptMode`/`confirmDispatch` make accept mode and the first-dispatch gate per-source (009 §5.7) |
 | `src/policy.test.ts` | Tests for the Policy: office ingress auto-accept under `eval.mode=auto` (009 §5.7/§8 P3), and per-source `acceptMode`/`confirmDispatch` gating with the `inherit` fallback (009 §5.7/§8 P4) |
+| `src/setup-github.test.ts` | Tests for setup without a GitHub account: `resolveDeployment` resolves with no account while the GitHub Source is off and stays strict when checked, and the worker environment then has no `gh` shim or GitHub credential helper |
 | `src/admission.ts` | The admission table's values, each cell's options and defaults, shared with the panel |
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
@@ -338,7 +339,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/workspace.test.ts` | Tests for `groupSessionsByWorkspace`: grouping by cwd, the `null`-cwd fallback group, and `workspaceId === cwd` so cwd-based skill discovery can reuse it |
 | `src/app/delivery.ts` | `AgentDelivery`: delivers a message to a DeepSeek Harness agent once per request id, also across a restored Session |
 | `src/app/retry-health.ts` | `RetryHealth`: which Sessions wait on a model budget retry, for the `models` health entry |
-| `src/app/role-models.ts` | Resolves the Eval and Executor models, and seeds a new Session with its role's model |
+| `src/app/role-models.ts` | Resolves the Eval and Executor models, and seeds a new Session with its role's model; with no role model, seeds the first model the provider offers when the deployment default names one it no longer offers |
+| `src/app/model-catalog.ts` | `modelCatalog`: the selectable models grouped by provider, built from the LLM registry's `listProviders`, `listModels` and `resolveModelInfo`; replaces `sessionController.modelCatalog()`, which published DSH no longer has |
+| `src/app/model-catalog.test.ts` | Tests for `modelCatalog`: provider groups with reasoning efforts, a failed provider reported without hiding the others, and a provider with no model left out |
 | `src/app/assessment.ts` | The MasterAssessor, the assessment schema and the window `orchestrator_eval` answers |
 | `src/app/execution-environment.ts` | The execution environment: its variables, a Ticket's values, the directory root and the lines of the prompt section, which `src/app/prompts.ts` fills into its template |
 | `src/app/source-context.ts` | `sourceContextOf`: each Source kind's `SourceContext` |
@@ -421,7 +424,6 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/marks.ts` | The marks of the states the views classify: a Ticket's or a Thread's stage, a Source's state and a Decision's outcome, each as a dot, an icon, a tone and a label |
 | `src/client/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `src/client/client.css`, `css.d.ts` | The panel's stylesheet, loaded as text |
-| `src/types/session-pre-prompt.d.ts` | Dev-time type shim that declares the `session/pre-prompt` waterfall event for local `tsc`: the prototype pins 0.2.1-alpha.2 (which predates the event), while the bundle runs under dsh-desktop's local dsh that owns the event |
 
 `src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. The bundle's `cordis.patch.yml` inserts the plugins, with Feishu, desktop and office disabled.
 
@@ -454,7 +456,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/router-turn-policy.spec.ts` | Candidate coverage, mixed calls, unknown input and internal-only completion |
 | `tests/routing-ownership.spec.ts` | Desktop router-first intake, explicit attach and handback answer authorization |
 | `tests/delivery.spec.ts` | `AgentDelivery` |
-| `tests/sessions.spec.ts` | The `session/pre-prompt` listener: a master composer message echoes and dispatches, non-master and empty-text fall through, and an echo failure falls back to the native followup |
+| `tests/sessions.spec.ts` | The `agent/pre-step` listener: a master composer message is dispatched, its step rejected, and its echo queued once the master is idle — with a wake only when the relay's card arrived during the relayed turn; a card claimed with the message is queued back; non-master agents and a dispatch failure fall through to the native step |
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
 | `tests/tools.spec.ts` | The Sessions' tools: what `orchestrator_read` reads for each role, and the shapes and checks of the other main Session tools |

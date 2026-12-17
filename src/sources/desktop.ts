@@ -9,6 +9,15 @@ import type { SourceContext } from './host.ts'
 const DesktopConfigSchema = z.object({ cwd: z.string().optional() }).strict()
 export type DesktopConfig = z.infer<typeof DesktopConfigSchema>
 
+/**
+ * Policy part for the desktop Source. The desktop panel is used by the people at this computer, so a message from it is an
+ * explicit request whoever sent it; the admission table's `unlistedAddressed` cell is what admits an unlisted sender's
+ * addressed message, and it is set to `explicit` for this Source when settings are saved (see `desktopPolicy`).
+ */
+const DesktopPolicySchema = z.object({
+  allowed: z.array(z.object({ id: z.string().trim().min(1).max(200), name: z.string().trim().max(100).optional() }).strict()).default([]),
+}).strict()
+
 /** Module-level panel message buffer keyed by `channel.thread`: the write target for outbox channel delivery (spec §5.3). */
 const panelMessages = new Map<string, string[]>()
 
@@ -39,6 +48,14 @@ export const desktopKind: SourceKind<DesktopConfig> = {
   fields: [{ key: 'cwd', type: 'text', label: { zh: '工作目录', en: 'Working directory' } }],
   health: ['desktop'],
   channel: { send: desktopSend, link: desktopLink },
+  policy: {
+    schema: DesktopPolicySchema,
+    fields: [],
+    explicit: {
+      zh: '桌面面板由使用这台电脑的人操作，从面板发来的消息总是明确的请求，不需要配置名单。',
+      en: 'The desktop panel is used by the people at this computer, so a message sent from it is always an explicit request; no list is needed.',
+    },
+  },
 }
 
 /** Constructs a desktop-source Trigger from a panel POST. Each submission is a distinct event, so the id carries a per-submission

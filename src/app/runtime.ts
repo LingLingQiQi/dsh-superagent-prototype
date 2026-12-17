@@ -20,6 +20,7 @@ import { SourceRegistry } from '../sources/registry.ts'
 import { desktopTrigger } from '../sources/desktop.ts'
 import { Commands } from '../infra/commands.ts'
 import type { Deployment, Machine } from '../deployment.ts'
+import { modelCatalog } from './model-catalog.ts'
 import { environmentOf, ticketEnvironment, type Variable } from './execution-environment.ts'
 import type { SetupProblem } from '../setup.ts'
 import { DshExecutor, sourceTrigger, ticketExecution, triggerMessage, workerSessionId } from '../executor/dsh.ts'
@@ -270,7 +271,7 @@ export class Runtime extends Service implements SourceHost {
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
       checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, receive: trigger => passes.receive(trigger),
-      models: () => this.ctx.sessionController.modelCatalog(),
+      models: () => modelCatalog(this.ctx),
       dispatchInfo: (ticketId: string) => this.botmuxExecutor.sessionOf(ticketId) }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */

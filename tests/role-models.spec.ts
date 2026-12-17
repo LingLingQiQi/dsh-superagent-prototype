@@ -11,7 +11,10 @@ async function fixture() {
   const ctx = new Context(); contexts.push(ctx); await ctx.plugin(SystemPrompt)
   const resolve = vi.fn(async value => value)
   const flush = vi.fn(async () => {})
-  ctx.reflect.provide('llm', { resolveCallConfig: resolve })
+  // The deployment default is the host default, and its provider offers it, so a Session with no role model keeps it.
+  const deploymentDefault: ModelSelection = { provider: 'host', model: 'default' }
+  ctx.reflect.provide('llm', { resolveCallConfig: resolve, listModels: vi.fn(async () => [{ id: deploymentDefault.model }]) })
+  ctx.reflect.provide('agentDefaultModel', { currentSelection: () => deploymentDefault })
   ctx.reflect.provide('sessionPersistence', { flush })
   const session = Session.create(SessionId('role-model'))
   const agent = { ctx, session } as Agent
@@ -61,5 +64,44 @@ it('inherits the host when unset and fails unavailable routes before recording a
   expect(await request()).toMatchObject({ provider: 'host', model: 'default' })
   resolve.mockRejectedValueOnce(new Error('unknown provider'))
   await expect(initializeRoleModel(ctx, agent, { provider: 'unknown', model: 'x' })).rejects.toThrow('unknown provider')
+  expect(agent.session.snapshotEvents().some(event => event.type === 'model/selection')).toBe(false)
+})
+
+/** A Host whose default-model service reports `current` and whose provider advertises `offered`. */
+function defaultModelHost(ctx: Context, current: ModelSelection, offered: string[]) {
+  // The fixture provides both services; point them at this test's default and catalog.
+  const llm = ctx.get('llm')
+  const defaults = ctx.get('agentDefaultModel')
+  if (!llm || !defaults) throw new Error('the fixture provides no llm or agentDefaultModel service')
+  Object.assign(llm, { listModels: vi.fn(async () => offered.map(id => ({ id }))) })
+  Object.assign(defaults, { currentSelection: () => current })
+}
+
+it('records no selection when the provider still offers the deployment default', async () => {
+  // The Session then follows the deployment default as it always has; nothing is written for it.
+  const { ctx, agent, request } = await fixture()
+  const current = { provider: 'host', model: 'default' }
+  defaultModelHost(ctx, current, ['default', 'other'])
+  await initializeRoleModel(ctx, agent, null)
+  await ctx.systemPrompt.assemble()
+  expect(await request()).toMatchObject(current)
+  expect(agent.session.snapshotEvents().some(event => event.type === 'model/selection')).toBe(false)
+})
+
+it('seeds the first offered model when the provider has retired the deployment default', async () => {
+  // A default that names a retired model fails every request with a missing-binding error.
+  const { ctx, agent, request } = await fixture()
+  defaultModelHost(ctx, { provider: 'host', model: 'retired' }, ['first', 'second'])
+  await initializeRoleModel(ctx, agent, null)
+  await ctx.systemPrompt.assemble()
+  expect(await request()).toEqual({ provider: 'host', model: 'first' })
+})
+
+it('leaves the Session on the deployment default when no offered model can be found', async () => {
+  const { ctx, agent, request } = await fixture()
+  defaultModelHost(ctx, { provider: 'host', model: 'default' }, [])
+  await initializeRoleModel(ctx, agent, null)
+  await ctx.systemPrompt.assemble()
+  expect(await request()).toMatchObject({ provider: 'host', model: 'default' })
   expect(agent.session.snapshotEvents().some(event => event.type === 'model/selection')).toBe(false)
 })

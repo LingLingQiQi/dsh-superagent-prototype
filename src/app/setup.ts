@@ -76,7 +76,9 @@ export class Setup {
   private async resolve(settings: Settings): Promise<Deployment> {
     const { context, machine, lifetime } = this.host
     const probe = this.probe()
-    const deployment = await resolveDeployment(machine, settings.sources.github?.config, probe)
+    // A switched-off GitHub Source needs no repository or account; its checks run once it is switched on.
+    const github = settings.sources.github
+    const deployment = await resolveDeployment(machine, github?.config, probe, process.env.PATH ?? '', github?.enabled === true)
     const feishu = await resolveFeishuBot(machine, settings.sources.feishu?.config, probe).catch((error: unknown) => {
       if (!(error instanceof SetupError)) throw error
       this.feishuProblem = error.problem

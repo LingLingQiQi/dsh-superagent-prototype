@@ -46,8 +46,12 @@ it('reads the lists, a ticket, a decision, the settings, the prompts and the mod
   const skills = { built_in: ['dsh-superagent-feishu', 'dsh-superagent-github'], team: [] }
   expect(await read('prompts')).toMatchObject({ revision: 0, read: 'prompts/0', skills, items: [expect.objectContaining({ revision: 0 })], next_offset: null })
   const models = [{ id: 'm1', name: 'One' }, { id: 'm2', name: 'Two' }]
-  const catalog = { default: { provider: 'p', model: 'm1' }, groups: [{ id: 'p', name: 'Provider', models }], failures: [] }
-  Object.assign(h.controller, { modelCatalog: vi.fn(async () => catalog) })
+  // The catalog is read from the LLM registry, which DSH keeps public.
+  Object.assign(h.ctx.llm, {
+    listProviders: () => [{ id: 'p', name: 'Provider' }],
+    listModels: async () => models.map(model => ({ provider: 'p', ...model })),
+    resolveModelInfo: async (_provider: string, model: string) => ({ model }),
+  })
   expect(await read('models')).toMatchObject({ providers: [{ id: 'p', count: 2, read: 'models/p' }], roles: expect.any(Object) })
   expect(await read('models/p', { limit: 1 })).toEqual({ items: [models[0]], next_offset: 1 })
   await expect(read('ticket')).rejects.toThrow('Unknown context resource')

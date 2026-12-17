@@ -4,7 +4,7 @@
  */
 import { LIMITS } from './limits.ts'
 import { z } from 'zod'
-import { ADMISSION_DEFAULTS, type Admission, type AdmissionCell, type AdmissionRow } from './admission.ts'
+import { admissionDefault, type Admission, type AdmissionCell, type AdmissionRow } from './admission.ts'
 import { key, type AssessmentOutcome, type Mandate, type Policy, type PolicyEffect, type SourceScope, type Strength, type Thread, type Ticket,
   type Trigger, type ActorRef, type AcceptMode, type GateResult } from './core/index.ts'
 import { sameName } from './infra/text.ts'
@@ -172,7 +172,7 @@ function admissionCell(allowed: boolean, addressed: boolean): AdmissionCell | un
   return allowed ? addressed ? undefined : 'listedUnaddressed' : addressed ? 'unlistedAddressed' : 'unlistedUnaddressed'
 }
 function admissionOf(settings: Settings, source: string, row: string | undefined, cell: AdmissionCell): Admission {
-  return (row === undefined ? undefined : settings.policy.sources[source]?.admission[row]?.[cell]) ?? ADMISSION_DEFAULTS[cell]
+  return (row === undefined ? undefined : settings.policy.sources[source]?.admission[row]?.[cell]) ?? admissionDefault(source, cell)
 }
 const STRENGTH: Readonly<Record<Admission, number>> = { ignore: 0, inferred: 1, explicit: 2 }
 

@@ -144,3 +144,33 @@ describe('dispatch-confirmation gate confirmDispatch (009 §5.7 first-dispatch)'
     expect(p.confirmDispatch('feishu', { source: 'feishu', id: 'ou_me' } as ActorRef)).toBe('off')
   })
 })
+
+describe('desktop ingress: an unlisted sender is an explicit request (the panel is used by the people at this computer)', () => {
+  /** Settings with no Source lists at all, as after a cleared state directory. */
+  const empty = (): Settings => officeSettings({ mode: 'observe', allowed: [] })
+  const trigger = (source: string, actor: string): Trigger => ({
+    id: `tr_${source}`, source, threads: [], actor: { source, id: actor }, human: true, addressed: 'direct', at: '', text: '', meta: {},
+  } as unknown as Trigger)
+  const gate = (settings: Settings, source: string, actor: string) =>
+    settingsPolicy(settings, sourcesStub()).gate(trigger(source, actor), threadStub(), ticketsStub())
+
+  it('admits a desktop message from a sender who is on no list, as an explicit request', () => {
+    const result = gate(empty(), 'desktop', 'someone')
+    expect(result.admissible).toBe(true)
+    expect((result as { strength?: string }).strength).toBe('explicit')
+  })
+
+  it('still ignores an unlisted sender on a Source that has no such default', () => {
+    const result = gate(empty(), 'office', 'someone')
+    expect(result.admissible).toBe(false)
+    expect((result as { reason?: string }).reason).toBe('not_a_member')
+  })
+
+  it('keeps a listed desktop sender explicit', () => {
+    const settings = officeSettings({ mode: 'observe', allowed: [] })
+    settings.policy.sources.desktop = { allowed: [{ id: 'alice' }], admission: {} }
+    const result = gate(settings, 'desktop', 'alice')
+    expect(result.admissible).toBe(true)
+    expect((result as { strength?: string }).strength).toBe('explicit')
+  })
+})
