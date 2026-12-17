@@ -3,6 +3,7 @@ lib/
 .artifacts/
 .env
 coverage/
+.DS_Store
 
 # tool-generated artifacts (do not commit)
 .claude/

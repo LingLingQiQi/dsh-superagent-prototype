@@ -131,7 +131,7 @@ export const batchOf = (host: { store: Pick<Store, 'triggers'> }, ticket: Ticket
   .filter(id => id !== ticket.origin.triggerId).flatMap(id => host.store.triggers.get(id) ?? [])
 const RESUMED = '该工单此前已结束，其线程上随后的消息在同一 mandate 下恢复了它。若它在原始范围内要求更多，检查 worktree、git 历史和 PR 状态并继续；'
   + '若它要求超出该范围的工作或属于另一工单，用 orchestrator_trigger_handback 交回并报告 dropped；若它无需任何操作（如致谢），'
-  + '不带消息报告 dropped。完成后续工作后报告 ready。不要重复已完成的工作。'
+  + '先交回该消息。若本次全部已读消息均已交回、未确认或执行新工作、没有其他待办，且此前已成功交付，报告 dropped 并设置 followup_noop=true，保留先前交付。否则按实际结果报告，不得用 followup_noop 隐藏失败。完成后续工作后报告 ready。不要重复已完成的工作。'
 const RETRIED = '一个人重试了该工单。从当前 worktree、git 历史和 PR 状态继续该分配。'
 /** Formats a policy-change input for the worker; inputs recorded before `effect` existed fall back to a general notice. */
 function policyMessage(effect?: PolicyEffect): string {

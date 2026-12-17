@@ -146,7 +146,8 @@ it('relays a message a worker handed back as a candidate with the worker\'s reas
   expect(injected.filter(notice => notice.includes('trigger_requeued'))).toEqual([])
   expect(h.relays(h.runtime.masterId).find(item => item.kind === 'candidate'
     && item.trigger_id === message.id)).toMatchObject({ strength: 'explicit',
-    handed_back: [{ trigger_id: message.id, ticket_id: ticket.id, reason: 'It asks for an export button.' }] })
+    handed_back: [{ trigger_id: message.id, ticket_id: ticket.id, reason: 'It asks for an export button.' }],
+    delivered_to: [ticket.id], current_owners: [] })
   await expect(h.runTool(sessionId, 'orchestrator_trigger_handback', { trigger_id: message.id,
     reason: 'Again' })).rejects.toThrow(/handed that trigger back/)
   // Attaching it back to the ticket that returned it is refused.

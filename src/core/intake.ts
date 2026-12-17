@@ -29,13 +29,15 @@ export class Intake extends EnginePart {
     }
     this.repo.triggers.save(trigger)
     const keys = trigger.threads.map(threadKey)
+    // Preserve related-ticket context without treating a chat-wide subscription as an assignment.
+    const routerFirst = this.options.scope.routingMode?.(trigger.source) === 'router-first'
     // Track reached tickets and whether they were reached only via context threads (a ticket's own thread makes `context` false).
     const reached = new Map<string, { ticket: Ticket; context: boolean }>()
     for (const ref of trigger.threads) {
       const thread = this.thread(ref)
       if (!thread.lastAt || trigger.at > thread.lastAt) thread.lastAt = trigger.at
       thread.correlated = [...new Set([...thread.correlated, ...keys.filter(other => other !== thread.key)])]
-      for (const ticketId of thread.subscriptions) {
+      for (const ticketId of routerFirst ? [] : thread.subscriptions) {
         const ticket = this.repo.tickets.get(ticketId)
         // Only a person's message on a non-context thread resumes an ended ticket; bots and CI do not (the Executor re-reads
         // threads when it resumes), and a human-stopped ticket receives nothing because its Mandate was withdrawn.

@@ -1,5 +1,6 @@
 /** Session tool registration, role-scoped resource reads, and routing/settings tool contracts. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { TICKET_STATES } from '../src/app/cards.ts'
 import { builtInBase, builtInParts, defaultPrompts } from '../src/app/prompts.ts'
 import { UserError } from '../src/core/index.ts'
@@ -131,6 +132,30 @@ it('answers every routing tool in one shape: the decision it recorded, why, and 
   expect(stopped).toEqual({ trigger_id: request.id, kind: 'stop', decision: 'stop', reason: 'Not needed after all',
     ticket: expect.objectContaining({ ticket_id: ticket.id, state: 'stopped', ended }) })
   expect(TICKET_STATES).toContain(stopped.ticket.state)
+})
+
+it('ends the agent turn after orchestrator_route, and only after it', async () => {
+  // Decorating the master also opens a routable candidate of its own.
+  await h.acceptedTicket(feishu('1', '@bot 修一下回归'))
+  const other = feishu('2', '@bot 另一个问题')
+  h.runtime.receive(other); await h.runtime.idle()
+  const routeTool = h.tools.get(h.runtime.masterId)!.get('orchestrator_route')!
+  const concludeRoute = vi.fn()
+  vi.spyOn(h.agents.get(h.runtime.masterId)!.session, 'snapshotEvents').mockReturnValue([
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', data: { source: { kind: 'dsh-superagent' }, content: [{ type: 'text', text: JSON.stringify({ kind: 'candidate', trigger_id: other.id }) }] } },
+    { type: 'assistant/message', data: { message: { content: [{ type: 'tool-call', name: 'orchestrator_route' }] } } },
+  ] as SessionEvent[])
+  const routed = await routeTool.execute({ decisions: [{ kind: 'accept', trigger_id: other.id, title: 'Other', worktree_name: 'fix-other', acknowledgement: '收到。' }] },
+    { signal: new AbortController().signal, concludeTurn: concludeRoute }) as { results: Record<string, unknown>[] }
+  expect(routed.results[0]).toMatchObject({ kind: 'accept', decision: 'accept' })
+  // Routing concludes the turn so the router opens no follow-up model step and emits no user-facing text.
+  expect(concludeRoute).toHaveBeenCalledTimes(1)
+  // A non-routing tool keeps the loop running: the reply step and reads still let the model follow up.
+  const readTool = h.tools.get(h.runtime.masterId)!.get('orchestrator_read')!
+  const concludeRead = vi.fn()
+  await readTool.execute({ resource: 'tickets' }, { signal: new AbortController().signal, concludeTurn: concludeRead })
+  expect(concludeRead).not.toHaveBeenCalled()
 })
 
 it('routes several triggers in one call, in order, and answers a refused or failed item without undoing the others', async () => {
@@ -413,8 +438,8 @@ it('relays a worker\'s report with its ticket card and the start of its summary,
     read: `ticket/${ticket.id}/result` })
   expect(String(report.summary)).toBe(summary.slice(0, 600))
   expect(report.ticket).not.toHaveProperty('preview')
-  // The end of the ticket, which the ready report brought, comes with its card.
-  expect(notices().at(-1)).toMatchObject({ ticket_ended: { ticket_id: ticket.id, state: 'completed' } })
+  // The authoritative report carries the terminal card; no redundant receipt enters nextStep.
+  expect(notices().filter(notice => 'ticket_ended' in notice)).toEqual([])
 })
 
 it('tells the main Session of the settings, prompts, requeues and unsubscriptions others made, never of its own', async () => {

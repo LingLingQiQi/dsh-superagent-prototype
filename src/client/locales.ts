@@ -715,6 +715,7 @@ const TEXT = {
   'userError.askerWithoutQuestion': ['提出问题的消息需要附上它提出的问题。', USER_ERRORS.askerWithoutQuestion[1]],
   'userError.notAsker': ['问题必须指明提出它的那条人发的消息，且那条消息已送达这个工单。', USER_ERRORS.notAsker[1]],
   'userError.notAnswerable': ['回答必须指明它所回答的、由人提出的问题，且这个问题已送达这个工单。', USER_ERRORS.notAnswerable[1]],
+  'userError.invalidFollowupNoop': ['仅限已成功交付的工单恢复后，将本次全部已读且未确认的消息交回；仍有输入、回答或人工问题待处理时，不能按无操作结束。', USER_ERRORS.invalidFollowupNoop[1]],
   'userError.ackEnded': ['工单已结束，不要确认过去的请求。', USER_ERRORS.ackEnded[1]],
   'userError.notReached': ['这个触发不属于这个执行器。', USER_ERRORS.notReached[1]],
   'userError.handedBack': ['这个工单已经交回过这个触发。', USER_ERRORS.handedBack[1]],

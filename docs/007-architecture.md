@@ -319,6 +319,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/setup.ts` | Setup, and `setupChanged`, whether a save changes a field setup reads |
 | `src/app/passes.ts` | Passes, the pass scheduler |
 | `src/app/outbox.ts` | The Outbox: the Engine's `Outbox` port, the receipts and the `reply` effects that send them |
+| `src/app/message-summary.ts` | Bounded readable disclosure labels; does not change model content or wake behavior |
+| `src/app/router-turn-policy.ts` | Replayable conservative terminal-tool checks for router candidates and internal receipts |
 | `src/app/notices.ts` | The main Session's notices and relays: `eventNotice`, `reportRelay`, `resultRelay` and `followupRelay` |
 | `src/app/store.ts` | The Store, and `Receipt`, a message of the outbox |
 | `src/app/store-read.ts` | `storeReads`: the Store's read queries for the views, the tools and the Sources' polls, which never write |
@@ -445,6 +447,12 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/queue.spec.ts` | The Runtime's work through the effect queue, and what earlier versions stored |
 | `tests/followups.spec.ts` | A person's follow-up on a Ticket's Thread: its notice to the main Session, the tools that act on it, what a burst costs; a worker's hand-back and context follow, and the main Session's note |
 | `tests/health.spec.ts` | One health entry per part, each cleared by its own next success |
+| `tests/followup-outcomes.spec.ts` | Handback-only resumed assignments retain prior successful deliverables without duplicate report relays |
+| `tests/message-summary.spec.ts` | Readable bounded notice labels and malformed payload fallback |
+| `tests/router-loop.integration.spec.ts` | Opt-in actual installed Harness loop with scripted model streams and production tool registration |
+| `tests/router-tools.spec.ts` | Conditional routing completion, atomic direct answers and guarded silent completion |
+| `tests/router-turn-policy.spec.ts` | Candidate coverage, mixed calls, unknown input and internal-only completion |
+| `tests/routing-ownership.spec.ts` | Desktop router-first intake, explicit attach and handback answer authorization |
 | `tests/delivery.spec.ts` | `AgentDelivery` |
 | `tests/sessions.spec.ts` | The `session/pre-prompt` listener: a master composer message echoes and dispatches, non-master and empty-text fall through, and an echo failure falls back to the native followup |
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
@@ -641,3 +649,15 @@ Point `DSH_HOME` at a temporary directory and create a new profile there. Copy t
 
 - Trust: which Trigger fields are trusted, such as the Source's actor and Thread membership, and which are not, such as the body and quotes.
 - Deployment isolation: the agent's profile on its own pinned DeepSeek Harness installation, so upgrading DeepSeek Harness elsewhere does not break it.
+
+## Desktop conversation routing and quiet completion
+
+Desktop is a general conversation, not a task-specific subscribed thread. Its Source declares router-first intake: stable thread identities retain related-ticket context, but even existing subscriptions do not fan new messages out to workers. Only explicit accept/attach assigns work. GitHub and Feishu retain subscription-first behavior. Historical per-submission desktop thread IDs are not rewritten; old tickets remain discoverable through ticket resources.
+
+Pure successful accept/attach may conclude a router turn through the execution context, only when its sole tool call covers the current candidate batch and no other actionable input is present. Ignore, stop, refusals and continuation=continue do not conclude it. Pending next-step input still runs under Harness semantics; cancellation and inbox clearing are never used. Direct greetings and general questions use orchestrator_answer to atomically queue an answer and settle a single candidate, then render ordinary assistant text. Multi-question batches remain explicit: answer each before settling the batch. orchestrator_finish accepts only receipt-only turns without human messages, candidates or worker reports.
+
+Answer permission follows current explicit responsibility (origin/delivery/take-up minus handback/context), not a shared thread subscription. An implicit multi-owner answer is rejected rather than choosing an arbitrary ticket. A worker cannot acknowledge or authorize an answer to a question it handed back. Terminal worker reports carry their ticket state in the same transaction as the report relay; redundant ticket-ended model notices are suppressed, while the domain event, ticket record and channel end notifications remain intact.
+
+A resumed assignment may report followup_noop only for a validated handback-only run after a successful ready result. It retains that result and records a separate receipt; it does not send another result relay. Pending inputs, acknowledgements, questions, answers, prior work reports or followed PRs prevent this shortcut. Existing data is not migrated or erased. Desktop outbox sent still means delivery to the existing panel buffer, not proof that the native assistant transcript has rendered; the subsequent assistant message remains necessary.
+
+For regression verification, run `pnpm typecheck`, `pnpm test`, and `pnpm build` using a supported Node version. Set `DSH_TEST_RUNTIME_ROOT=../dsh-desktop` when running tests to also exercise the installed desktop Harness dependency closure. The opt-in integration suite uses production tool registration and the actual agent loop with scripted model streams, including a continuous desktop greeting → task → result → unrelated questions → explicit attach sequence. It does not invoke a real model, generate a PDF, or certify Electron rendering; those remain manual acceptance checks after reloading the rebuilt bundle. Service-script tests bind temporary loopback ports and require an environment that permits local listeners.

@@ -37,3 +37,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 ## License
 
 [MIT](LICENSE)
+
+### Desktop conversation behavior
+
+Desktop messages are routed before assignment: greetings and simple questions receive a direct answer without waking an old ticket; explicit follow-ups can attach to an existing ticket. Successful pure dispatch ends without an extra routing reply. Failures and mixed work continue, and worker results still receive a normal final answer. See [architecture](docs/007-architecture.md#desktop-conversation-routing-and-quiet-completion) for ownership, notifications, and replay limits. Existing prompt overrides may retain older instructions; review them rather than resetting user settings.

@@ -38,7 +38,7 @@ const RULES: [rule: string, file: string, says: string[], gone?: string[]][] = [
   ['A stop goes through orchestrator_route, not through an assessment', 'admission', [], ['decision=stop']],
   // A follow-up has one decider, the worker of the ticket it reached; the main Session only stops the work on a person's request.
   ['A person\'s follow-up is its ticket\'s worker\'s to decide; the main Session only stops the work on request', 'orchestrator',
-    ['直接到达其执行器，并恢复一个人未停止的已结束工单', '由该工单的执行器决定'],
+    ['非桌面来源中', '桌面主聊天不因订阅或历史工单自动派工'],
     ['arrive to you as candidates too', 'dispatch says when it needs a tool call']],
   ['A person\'s follow-up is its ticket\'s worker\'s to decide; the main Session only stops the work on request', 'dispatch',
     ['follow_up 通知报告一个人的消息，该消息已到达它列出的执行器', '不要第二次转发它',
@@ -56,7 +56,7 @@ const RULES: [rule: string, file: string, says: string[], gone?: string[]][] = [
       '绝不静默丢弃请求', '普通讨论留待不答']],
   ['A person\'s message resumes an ended ticket without a decision', 'subscriptions', ['一个人在那里的消息会在你看到之前以相同授权恢复该工单']],
   ['A thread can have several tickets, and its messages reach all of them', 'orchestrator',
-    ['已订阅线程上的消息直接到达其工单的执行器。'], ['go directly to their worker']],
+    ['任务专属的已订阅线程消息直接到达其执行器；桌面主聊天例外，每条新消息先由你判断。'], ['go directly to their worker']],
   ['The gate admits a candidate through the admission table in the Source\'s part of the Policy', 'subscriptions',
     ['允许的发送者的提及、来源在策略中那一部分的准入表、或已有工单的线程']],
   ['A question goes back where the person who raised it wrote', 'replies',

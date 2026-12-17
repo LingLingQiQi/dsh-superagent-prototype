@@ -1,5 +1,5 @@
 /** Source message link resolution and candidate card assembly for the main Session. */
-import type { Candidate, Ticket, Trigger } from '../core/index.ts'
+import { followupOwners, type Candidate, type Ticket, type Trigger } from '../core/index.ts'
 import type { Commands } from '../infra/commands.ts'
 import { readFeishuLink } from '../sources/feishu-read.ts'
 import { feishuRef, feishuSettings } from '../sources/feishu.ts'
@@ -65,7 +65,7 @@ export async function candidateCard(host: LinkHost, candidate: Candidate) {
   return { ...triggerMessage(primary, await sourceLink(host, primary), undefined, repliedTo(host, primary)), strength: candidate.strength,
     mode: settings.eval.mode, ...others.length ? { batch: others.map(trigger => triggerCard(trigger)) } : {},
     ...handedBack.length ? { handed_back: handedBack } : {}, ...relatedTickets(candidate.tickets),
-    ...(delivered.length ? { delivered_to: delivered } : {}), ...(referenced.length ? { referenced_tickets: referenced.map(ticketCard) } : {}),
-    next_action: candidate.strength === 'explicit' ? '用 orchestrator_route 按派工一节所述路由它：accept、attach、stop 或 ignore。'
+    ...(delivered.length ? { delivered_to: delivered, current_owners: followupOwners(primary, host.store) } : {}), ...(referenced.length ? { referenced_tickets: referenced.map(ticketCard) } : {}),
+    next_action: candidate.strength === 'explicit' ? '无需工单的问候或问题用 orchestrator_answer；其余用 orchestrator_route 按派工一节路由：accept、attach、stop 或 ignore。'
       : '若卡片显示它不触及任何启用规则，用 orchestrator_route ignore 它；否则用 orchestrator_eval、orchestrator_eval_read、然后 orchestrator_eval_decide 评估它。' }
 }

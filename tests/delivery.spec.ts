@@ -40,7 +40,9 @@ it.each(['queue', 'steer'] as const)('delivers %s as an orchestrator relay, dedu
   expect(target).toHaveBeenCalledOnce()
   const message = target.mock.calls[0]![0]
   expect(message.role).toBe('user')
-  expect(message.source).toEqual({ kind: 'dsh-superagent', form: 'relay' })
+  expect(message.source).toEqual(mode === 'steer'
+    ? { kind: 'dsh-superagent', form: 'notice', summary: expect.any(String) }
+    : { kind: 'dsh-superagent', form: 'relay' })
   expect(Object.isFrozen(message)).toBe(true)
   await f.send('request', mode)
   f.consume(message)

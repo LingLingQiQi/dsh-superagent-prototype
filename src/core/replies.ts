@@ -1,7 +1,7 @@
 /** The Engine's messages to Channels, each by the rule that allows it. */
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
-import { latestAssignment, liveTicket, ticketOutcome } from './model.ts'
+import { answerOwners, latestAssignment, liveTicket, ticketOutcome } from './model.ts'
 import type { ChannelRef, Ticket, Trigger } from './model.ts'
 import type { ReplyStatus } from './ports.ts'
 import { EnginePart } from './part.ts'
@@ -9,7 +9,8 @@ import { EnginePart } from './part.ts'
 /**
  * A message for a Channel, by purpose: an Executor's acknowledgement of a person's request it works on, the answer to a
  * person's question once the worker reported it, the result of a ticket that is `ready`, `completed`, `merged`, or `dropped`,
- * or the ticket's current `question` for a person (`attention`). When `ticketId` is omitted, the ticket that `triggerId` reached is used.
+ * or the ticket's current `question` for a person (`attention`). Answers resolve current responsibility,
+ * never a thread subscription or a worker that already handed the question back.
  */
 export type ReplyRequest =
   | { purpose: 'acknowledgement'; ticketId: string; triggerId: string; text: string }
@@ -50,8 +51,8 @@ export class Replies extends EnginePart {
     if (!liveTicket(ticket)) throw new UserError('ackEnded')
     const trigger = this.repo.triggers.get(request.triggerId)
     if (!trigger) throw new UserError('unknownTrigger')
-    // Context-only threads are read-only and cannot receive acknowledgements.
-    if (!this.reaches(ticket, trigger, false)) throw new UserError('notReached')
+    // A shared conversation is not an assignment; context-only and handed-back messages cannot be acknowledged.
+    if (!answerOwners(trigger, this.repo).some(owner => owner.id === ticket.id)) throw new UserError('notReached')
     if (!trigger.channel) throw new UserError('ackNoChannel')
     const id = key('ack', trigger.id)
     const existing = this.options.outbox.status(id)
@@ -64,8 +65,12 @@ export class Replies extends EnginePart {
   private answer(request: Exclude<ReplyRequest, { purpose: 'acknowledgement' }>): Reply {
     const trigger = request.triggerId ? this.repo.triggers.get(request.triggerId) : undefined
     if (request.triggerId && !trigger) throw new UserError('unknownTrigger')
-    const ticket = request.ticketId ? this.require(request.ticketId)
-      : trigger ? this.repo.tickets.list().find(item => this.reaches(item, trigger)) : undefined
+    const owners = request.purpose === 'answer' && trigger ? answerOwners(trigger, this.repo) : undefined
+    const explicit = request.ticketId ? this.require(request.ticketId) : undefined
+    // An explicit ticket must own this question; implicit multi-owner answers cannot pick an arbitrary worker.
+    if (owners && (explicit ? !owners.some(item => item.id === explicit.id) : owners.length > 1)) throw new UserError('noAnswer')
+    const ticket = explicit ?? (owners ? owners[0]
+      : trigger ? this.repo.tickets.list().find(item => this.reaches(item, trigger)) : undefined)
     if (request.purpose === 'result') {
       const outcome = ticket && ticketOutcome(ticket)
       const reported = !!ticket && liveTicket(ticket) && latestAssignment(ticket)?.report?.state === 'ready'

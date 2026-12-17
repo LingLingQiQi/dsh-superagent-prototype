@@ -1,7 +1,7 @@
 /** What the Executor and its workers report about the Assignments that run tickets. */
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
-import { latestAssignment, liveTicket, runningAssignment } from './model.ts'
+import { answerOwners, latestAssignment, liveTicket, runningAssignment } from './model.ts'
 import type { ReportState, Ticket } from './model.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
 import type { Replies } from './replies.ts'
@@ -17,6 +17,8 @@ export interface WorkerReport {
   askedBy?: string
   /** The person's question this report answers, which the worker thereby takes up; authorizes the main Session to send an answer reply. */
   answers?: string
+  /** The resumed run only handed its inputs back; retain the prior successful result. */
+  followupNoop?: boolean
 }
 const RECOVERY_NOTE = 'The host restarted during this ticket. Inspect the current worktree, git history and GitHub state before continuing. Do not repeat an already completed external operation. Finish the original assignment and report its status.'
 
@@ -103,7 +105,7 @@ export class Assignments extends EnginePart {
     if (report.askedBy && !report.question) throw new UserError('askerWithoutQuestion')
     const person = (id: string, channel: boolean) => {
       const trigger = this.repo.triggers.get(id)
-      return !!trigger?.human && (!channel || !!trigger.channel) && this.reaches(ticket, trigger, false)
+      return !!trigger?.human && (!channel || !!trigger.channel) && answerOwners(trigger, this.repo).some(owner => owner.id === ticket.id)
     }
     if (report.askedBy && !person(report.askedBy, true)) throw new UserError('notAsker')
     if (report.answers && !person(report.answers, false)) throw new UserError('notAnswerable')
@@ -111,6 +113,28 @@ export class Assignments extends EnginePart {
     if (!assignment) throw new UserError('unknownAssignment')
     if (assignment.state === 'ended') throw new UserError('assignmentEnded')
     const at = this.now()
+    if (report.followupNoop) {
+      const prior = ticket.assignments.at(-2)
+      const inputs = ticket.inputs.filter(input => input.kind === 'trigger' && input.deliveredTo === assignment.id)
+      const resumed = ticket.inputs.some(input => input.kind === 'resumed' && input.at >= (prior?.endedAt ?? assignment.createdAt) && input.at <= assignment.createdAt
+        && inputs.some(item => item.kind === 'trigger' && item.triggerId === input.triggerId))
+      const returned = inputs.every(input => {
+        if (input.kind !== 'trigger' || !input.human || input.context || !input.readAt) return false
+        const disposition = this.repo.triggers.disposition(input.triggerId)
+        return !disposition?.acked?.includes(ticketId) && disposition?.handbacks?.some(item => item.ticketId === ticketId)
+      })
+      if (report.state !== 'dropped' || report.question !== undefined || report.answers || report.askedBy || ticket.attention
+        || ticket.answers?.length || ticket.undelivered.length || ticket.follows?.length || assignment.report
+        || !resumed || !inputs.length || !returned || prior?.state !== 'ended' || prior.report?.state !== 'ready') {
+        throw new UserError('invalidFollowupNoop')
+      }
+      assignment.followupNoop = { summary: report.summary, at, triggerIds: inputs.flatMap(input => input.kind === 'trigger' ? [input.triggerId] : []) }
+      assignment.report = { state: 'ready', summary: prior.report.summary, at }
+      ticket.updatedAt = at
+      this.repo.tickets.save(ticket)
+      this.tickets.end(ticketId, 'executor', 'completed', at)
+      return this.require(ticketId)
+    }
     const previous = ticket.attention
     const ask = (question: string) => ({ id: key('attention', ticketId, question, at), question, ...(report.askedBy ? { triggerId: report.askedBy } : {}) })
     const asked = report.question && report.question !== previous?.question ? ask(report.question) : previous

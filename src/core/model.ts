@@ -87,6 +87,27 @@ export function followupOwners(trigger: Pick<Trigger, 'id' | 'human' | 'threads'
   })
 }
 /**
+ * Tickets responsible for answering this message, independent of whether their assignments still run.
+ * Historical subscriptions are not ownership: only an origin or actual delivery counts, and hand-back
+ * releases responsibility. Retaining ended owners keeps the one-use worker-answer gate intact.
+ */
+export function answerOwners(trigger: Pick<Trigger, 'id'>, records: {
+  tickets: { list(): Ticket[] }
+  triggers: { disposition(id: string): TriggerDisposition | undefined }
+}): Ticket[] {
+  const disposition = records.triggers.disposition(trigger.id)
+  const returned = new Set(disposition?.handbacks?.map(item => item.ticketId))
+  return records.tickets.list().filter(ticket => {
+    if (returned.has(ticket.id) || disposition?.context?.includes(ticket.id)) return false
+    if (ticket.origin.triggerId === trigger.id || ticket.origin.triggerIds.includes(trigger.id)) return true
+    if (disposition?.requeued) return false
+    // A recorded worker answer remains one-use even if ending the assignment released an unread input.
+    if (disposition) return disposition.fanout.includes(ticket.id) || disposition.acked?.includes(ticket.id) === true
+    // Legacy records without dispositions still have concrete delivered input identities.
+    return ticket.inputs.some(input => input.kind === 'trigger' && input.triggerId === trigger.id)
+  })
+}
+/**
  * Whether a Decision settled what a person's message asks for: a stop on it, taken or refused, decides only that ticket's
  * work, routing it to a ticket leaves it to that ticket's worker, and an unavailable one decided nothing.
  */
@@ -222,6 +243,8 @@ export interface Assignment {
   startedAt?: string
   endedAt?: string
   endedReason?: string
+  /** A resumed assignment handed every new request back without changing the preceding successful deliverable. */
+  followupNoop?: { summary: string; at: string; triggerIds: string[] }
   report?: { state: ReportState; summary: string; at: string }
   /** When Inputs last reached the worker; one at or after `report.at` means the worker has been busy with Inputs since that report. */
   deliveredAt?: string

@@ -22,6 +22,7 @@ export const USER_ERRORS = {
   askerWithoutQuestion: ['refused', 'The message that raised a question needs the question it raised'],
   notAsker: ['refused', 'A question must name the person\'s message that raised it, which reached this ticket'],
   notAnswerable: ['refused', 'An answer must name the person\'s question it answers, which reached this ticket'],
+  invalidFollowupNoop: ['refused', 'A no-op follow-up must only hand back read, unacknowledged inputs of a resumed, previously ready ticket; no pending inputs, answers or attention may remain.'],
   ackEnded: ['refused', 'Ticket ended; do not acknowledge historical requests'],
   notReached: ['refused', 'Trigger does not belong to this worker'],
   handedBack: ['refused', 'This ticket handed that trigger back already'],

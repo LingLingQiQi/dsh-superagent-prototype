@@ -28,7 +28,7 @@ type Role = 'orchestrator' | 'worker'
 interface Surface { where: string; owner: string; role: Role | 'both'; text: string }
 interface Tool {
   name: string; description: string; parameters: unknown
-  execute: (args: unknown, execution: { signal: AbortSignal }) => Promise<unknown>
+  execute: (args: unknown, execution: { signal: AbortSignal; concludeTurn?: () => void }) => Promise<unknown>
 }
 type Section = (context: { signal?: AbortSignal }) => string
 interface Skill { name: string; description: string; content: string }
@@ -149,7 +149,7 @@ async function start() {
   runtime.store.saveSettings({ ...settings, policy: { ...settings.policy, sources: allowed }, eval: { ...settings.eval, mode: 'auto' },
     sources: { ...settings.sources, feishu: feishuSource } })
   const run = async (sessionId: string, name: string, args: unknown) =>
-    await tools.get(sessionId)!.get(name)!.execute(args, { signal: new AbortController().signal }) as Record<string, unknown>
+    await tools.get(sessionId)!.get(name)!.execute(args, { signal: new AbortController().signal, concludeTurn: vi.fn() }) as Record<string, unknown>
   const stop = async () => { await runtime.stop(); vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) }
   return { ctx, runtime, agents, tools, sections, skills, inputs, run, stop }
 }
@@ -359,7 +359,7 @@ it('collects both roles\' tools, prompts, skills and inputs', () => {
   const wheres = new Set(surfaces.map(surface => surface.where))
   for (const where of ['orchestrator prompt runtime/dispatch', 'worker prompt runtime/work', 'skill dsh-superagent-github', 'skill dsh-superagent-feishu',
     'orchestrator prompt runtime/admission', 'orchestrator input candidate', 'orchestrator input worker_attention', 'orchestrator input worker_report',
-    'orchestrator input thread_unrelated', 'orchestrator input ticket_ended', 'orchestrator input settings_saved', 'worker input assignment (explicit)',
+    'orchestrator input thread_unrelated', 'orchestrator input settings_saved', 'worker input assignment (explicit)',
     'worker input assignment (inferred)', 'worker input policy-changed', 'worker input resumed', 'worker input status',
     'worker input recovery', 'worker input note', 'worker input trigger (context)', 'orchestrator input follow_up',
     'orchestrator input thread_followed', 'orchestrator tool orchestrator_reply error']) expect(wheres).toContain(where)
@@ -400,7 +400,8 @@ it('keeps the routing rules in dispatch, which says the main Session may accept 
   const route = toolsOf('orchestrator').get('orchestrator_route')!.description
   const dispatch = surfaces.find(surface => surface.where === 'orchestrator prompt runtime/dispatch')!.text
   expect(dispatch).toContain('你可将该消息的其余部分作为新工作 accept')
-  expect(dispatch).toContain('在一次 orchestrator_route 调用中决定那些卡片已可定论的')
+  expect(dispatch).toContain('按候选的 trigger_id 处理其整个批次，不对同一批成员重复决定')
+  expect(dispatch).toContain('continuation=continue')
   expect(route).not.toMatch(/needs a new ticket on another explicit instruction/)
 })
 

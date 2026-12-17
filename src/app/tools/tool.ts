@@ -3,11 +3,15 @@ import { z } from 'zod'
 import { IM_WORDS, wordCount } from '../../infra/text.ts'
 import { resourceGrammar } from '../resources.ts'
 
+/** A completion request may be declined when the current step still owes work. */
+export interface ToolControl {
+  concludeTurn(request: import('../router-turn-policy.ts').RouterCompletion): boolean
+}
 export interface Tool<S extends z.ZodType = z.ZodType> {
   name: string
   description: string
   schema: S
-  execute: (args: z.infer<S>, signal: AbortSignal) => Promise<unknown>
+  execute: (args: z.infer<S>, signal: AbortSignal, control: ToolControl) => Promise<unknown>
 }
 export type RegisterTool = <S extends z.ZodType>(name: string, description: string, schema: S, execute: Tool<S>['execute']) => void
 export const tool = <S extends z.ZodType>(definition: Tool<S>): Tool => definition as unknown as Tool

@@ -8,9 +8,13 @@ export type GateResult = { admissible: false; reason: string } | { admissible: t
 
 /** Whether a Source receives a Trigger; `observed` when it also receives messages not addressed to the agent, and `row` the receiving scope the Policy's admission table names, such as a chat. */
 export type ScopeResult = { listened: true; observed: boolean; row?: string } | { listened: false; reason: string }
+/** New messages either go to the router first or fan out to subscribed workers. */
+export type IncomingRoutingMode = 'router-first' | 'subscription-first'
 /** Source configuration as the domain sees it: listening scope per trigger or per recorded Mandate basis. */
 export interface SourceScope {
   scope(input: { source: string; meta: Record<string, unknown> }): ScopeResult
+  /** Omission preserves subscription fan-out for existing task-thread providers. */
+  routingMode?(source: string): IncomingRoutingMode
 }
 
 /** Versioned rules; `gate` decides who may originate work. The SourceScope (listener) is not part of Policy, but the source string is passed to per-source methods. */

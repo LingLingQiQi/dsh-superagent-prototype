@@ -18,6 +18,8 @@ export interface ExecutorToolsHost {
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
   sendReplies(): Promise<void>
+  /** Suppress redundant model receipts while the same transaction queues the authoritative report relay. */
+  quietly<T>(run: () => T): T
 }
 
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
@@ -76,6 +78,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       description: '按工作和交接一节所述，报告 progress、ready、blocked、failed 或 dropped。',
       schema: z.object({
         state: z.enum(['progress', 'ready', 'blocked', 'failed', 'dropped']),
+        followup_noop: z.boolean().optional().describe('仅当已完成工单恢复后，本次全部已读消息均已 handback、未确认或执行新工作时，配合 dropped 保留先前交付；不用于真正失败、取消或仍有待办。'),
         summary: z.string().min(1),
         human_action: z.string().trim().min(1).max(1000).nullish().describe('给一个人的具体问题，也可用于 state=progress；省略以保留待处理的，用 null 清除它。'),
         question_for_trigger_id: z.string().optional().describe('配合 human_action：提出该问题的人工消息，问题在该人写消息的地方提出。'),
@@ -85,6 +88,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       execute: async (args, signal) => {
         const current = host.store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) throw new Error('Ticket ended (PR was closed or work finished); do not resume it')
+        if (args.followup_noop && args.pr_number !== undefined) throw new Error('A no-op follow-up cannot change the pull request')
         const pull = args.pr_number != null ? await readPull(host.github, args.pr_number, signal) : undefined
         // Claim the PR, record the report, and queue the relay atomically so a rejected PR claim or invalid report leaves no partial state, and a recorded report always reaches the main Session.
         return host.store.atomic(() => {
@@ -92,8 +96,10 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
           if (refused) throw new Error(refused)
           const report = { state: args.state, summary: args.summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
             ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
-            ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }
-          const updated = host.engine.report(ticketId, report)
+            ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}),
+            ...(args.followup_noop ? { followupNoop: true } : {}) }
+          const updated = args.state === 'ready' || args.state === 'dropped'
+            ? host.quietly(() => host.engine.report(ticketId, report)) : host.engine.report(ticketId, report)
           const relay = reportRelay(updated, report)
           if (relay) host.sessions.relay(relay.id, relay.text)
           const notification = relay ? 'orchestrator' : 'internal_only'

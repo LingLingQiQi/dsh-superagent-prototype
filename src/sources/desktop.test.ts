@@ -97,10 +97,13 @@ describe('desktopTrigger', () => {
   it('constructs a Trigger addressed to the desktop source with a unique per-submission id and channel', () => {
     const t = desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' })
     expect(t.source).toBe('desktop')
+    // Conversation identity stays stable; intake routes each new message before assigning it.
     expect(t.threads).toEqual([{ source: 'desktop', id: 'desktop:t1' }])
+    expect(desktopKind.incomingRouting).toBe('router-first')
     expect(t.actor).toEqual({ source: 'desktop', id: 'me' })
     expect(t.human).toBe(true)
     expect(t.addressed).toBe('direct')
+    // The channel thread stays stable so the panel buffer key is unchanged across submissions
     expect(t.channel).toEqual({ source: 'desktop', thread: 'desktop:t1', address: { thread: 't1' } })
     expect(t.text).toBe('hello')
     expect(t.meta).toMatchObject({ thread: 't1' })
@@ -108,5 +111,9 @@ describe('desktopTrigger', () => {
     expect(desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' }).id).not.toBe(t.id)
     // Different text → different id
     expect(desktopTrigger({ text: 'world', actor: 'me', thread: 't1' }).id).not.toBe(t.id)
+    // Repeated submissions keep both conversation and delivery addresses stable.
+    const again = desktopTrigger({ text: 'hello', actor: 'me', thread: 't1' })
+    expect(again.threads).toEqual(t.threads)
+    expect(again.channel).toEqual(t.channel)
   })
 })

@@ -19,6 +19,7 @@ import { SKILL_PREFIX, type PromptVersion, type Prompts } from './prompts.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
 import type { RegisterTool, Tool } from './tools/tool.ts'
+import { mayCompleteRouterTurn } from './router-turn-policy.ts'
 
 /** Host dependencies used by `Sessions`. */
 export interface SessionsHost {
@@ -242,7 +243,14 @@ export class Sessions {
           const image = value && typeof value === 'object' && 'image' in value ? (value as { image: never }).image : undefined
           return image ? [text, { type: 'image' as const, attachment: image }] : [text]
         } },
-        execute: (args, execution) => execute(schema.parse(args), execution.signal) }))
+        execute: async (args, execution) => {
+          return execute(schema.parse(args), execution.signal, { concludeTurn: request => {
+            execution.signal.throwIfAborted()
+            if (agent.id !== this.host.masterId || !mayCompleteRouterTurn(agent.session.snapshotEvents(), name, request)) return false
+            execution.concludeTurn()
+            return true
+          } })
+        } }))
     }
   }
   /** Returns `sessionId`'s active model-budget retry state (`{ model_retry }`) for status listings, or `{}` when not waiting on one. */

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
-import { UserError, followupOwners, key, reasonText, type Decision, type DecisionKind, type EngineForMainSession, type EngineForPeople }
+import { UserError, answerOwners, followupOwners, key, reasonText, type Decision, type DecisionKind, type EngineForMainSession, type EngineForPeople }
   from '../../core/index.ts'
 import { IM_WORDS, NOTE_WORDS, wordCount } from '../../infra/text.ts'
 import { AssessmentSchema, EvalReadSchema, WorktreeNameSchema, type MasterAssessor } from '../assessment.ts'
@@ -126,8 +126,10 @@ function routeTool(host: MainToolsHost): Tool {
   return tool({
     name: 'orchestrator_route',
     description: '按派工一节所述路由候选卡片，每张卡片一个条目、按其 trigger_id，在一次调用中完成：accept 一个明确请求为新工单、attach 一个触发器到现有工单、按一个人的停止消息 stop 一个工单，或 ignore 一个无需工单或停止的候选卡片。条目按顺序执行，各自应答；被拒绝的条目不影响其余。主动候选卡片可在此 ignore；accept 它需经 orchestrator_eval_decide。',
-    schema: z.object({ decisions: z.array(RouteItemSchema).min(1).max(20) }).strict(),
-    execute: async ({ decisions }) => {
+    schema: z.object({ decisions: z.array(RouteItemSchema).min(1).max(20),
+      continuation: z.enum(['auto', 'continue']).default('auto').describe('仍需回答、读取或处理其他事项时用 continue；auto 仅在纯派工成功且无剩余候选时结束。'),
+    }).strict(),
+    execute: async ({ decisions, continuation }, signal, control) => {
       const decided = new Map<string, string>()
       const results = decisions.map(item => {
         const head = { trigger_id: item.trigger_id, kind: item.kind }
@@ -147,6 +149,11 @@ function routeTool(host: MainToolsHost): Tool {
         }
       })
       host.requestPass()
+      if (continuation === 'auto' && host.store.threads.active().length === 0 && results.every(result => !('refused' in result)
+        && (result.kind === 'accept' || result.kind === 'attach') && 'ticket' in result && result.ticket)) {
+        signal.throwIfAborted()
+        control.concludeTurn({ kind: 'routed', triggerIds: [...new Set([...decided.keys(), ...decisions.map(item => item.trigger_id)])] })
+      }
       return { results }
     },
   })
@@ -158,6 +165,35 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
     readTool('读取 resource 参数列出的资源的一页，如工单列表或某个工单。跟随 next_offset，以及页面指明的 next_resource。',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
     routeTool(host),
+    tool({
+      name: 'orchestrator_answer',
+      description: '直接回答无需工单的人工问候或问题，并完成其候选处理。成功后在下一条不带工具调用的回复中写完整答案。批次含多个问题时须先用 orchestrator_reply 逐项回答，再决定批次。',
+      schema: z.object({ trigger_id: z.string().min(1), text: z.string().trim().min(1).max(20000) }).strict(),
+      execute: async args => {
+        const reply = host.store.atomic(() => {
+          const trigger = host.store.triggers.get(args.trigger_id)
+          if (!trigger?.human) throw new Error('A direct answer requires a known human trigger')
+          if (answerOwners(trigger, host.store).length) throw new Error('The worker still owns this question')
+          const evaluation = host.store.threads.active().find(thread => thread.evaluating?.triggerIds.includes(trigger.id))?.evaluating
+          if (evaluation && evaluation.triggerIds.some(id => id !== trigger.id)) throw new Error('Answer every question in this candidate batch with orchestrator_reply before routing the batch')
+          const reply = host.engine.reply({ purpose: 'answer', triggerId: trigger.id, text: args.text })
+          const decision = host.engine.decide(trigger.id, { kind: 'ignore', reason: 'Answered directly; no ticket required' })
+          if (decision.kind !== 'ignore') throw new Error('The candidate could not be completed as a direct answer')
+          return reply
+        })
+        await host.sendReplies()
+        return { status: host.store.replyStatus(reply.id) ?? reply.status }
+      },
+    }),
+    tool({
+      name: 'orchestrator_finish',
+      description: '仅对无需人工回复的内部回执静默结束。有人类消息、待处理候选、执行器报告或混合工具调用时拒绝；不得用于问候、问题或待交付结果。',
+      schema: z.object({}).strict(),
+      execute: async (_args, _signal, control) => {
+        if (host.store.threads.active().length || !control.concludeTurn({ kind: 'internal' })) throw new Error('This turn still requires a response or action; do not finish silently')
+        return { finished: true }
+      },
+    }),
     tool({
       name: 'orchestrator_ticket_retry',
       description: '按一个人的明确请求，为执行器报告 failed 或 blocked、或其输入未送达的工单开启新分配；原停滞的分配结束。',

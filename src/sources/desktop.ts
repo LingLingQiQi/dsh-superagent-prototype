@@ -32,6 +32,7 @@ function desktopLink(_address: Record<string, string>, _links: ChannelLinks): Ch
 
 export const desktopKind: SourceKind<DesktopConfig> = {
   kind: 'desktop',
+  incomingRouting: 'router-first',
   title: { zh: '桌面面板', en: 'Desktop panel' },
   description: { zh: '从 dsh Web UI superagent 面板接收消息并把回复渲染回面板。', en: 'Ingest from / render to the dsh Web UI superagent panel.' },
   schema: DesktopConfigSchema,
